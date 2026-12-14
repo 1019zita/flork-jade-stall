@@ -1,0 +1,122 @@
+import type { Vec2 } from "../core/math";
+import { ARMS, GROUND_OFFSET, LEGS, type Side } from "./flork-model";
+
+/**
+ * 姿态向量：Flork 在某一瞬间的全部自由度（约 40 个数）。
+ *
+ * 这是新架构的核心数据结构。逐帧方案存的是“结果”（一张 480×280 的图），
+ * 这里存的是“原因”（几十个连续参数）；任何一帧都由纯函数 `solveCharacter(pose)` 现算出来。
+ * 所有通道都是连续的，所以任意两个姿态之间都能平滑过渡，不再需要专门的 *_return 过渡动画。
+ */
+export interface Pose {
+  /** 身体底边中点的世界坐标。 */
+  root: Vec2;
+  /** 整体旋转（被拎起、空中翻转时使用），绕 root。 */
+  rot: number;
+  /** 面朝：+1 朝右（母版方向），-1 朝左；中间值即转身过程。 */
+  facing: number;
+  /** 角色整体缩放（母版单位 → 世界单位）。 */
+  scale: number;
+
+  /** >0 压扁，<0 拉长。 */
+  squash: number;
+  /** 身体弯曲（世界方向：+ 向右）。 */
+  lean: number;
+  /** 头部额外转角（世界方向：+ 顺时针）。 */
+  headTilt: number;
+
+  /** 视线（世界方向，-1..1）。 */
+  lookX: number;
+  lookY: number;
+  /** 1 圆点眼 → 0 闭眼线。 */
+  eyeOpen: number;
+  /** 闭眼时的弧度：+ 为 ^（开心），- 为 ᵕ（难过）。 */
+  eyeCurve: number;
+  /** 眼睛对称倾斜（弧度）：+ 内低外高（生气）；±π/2 配合 curve 得到 > <。 */
+  eyeSlant: number;
+  /** 圆点眼大小倍数。 */
+  eyeSize: number;
+  /** 0 无眼皮线 → 1 半闭眼皮线（斜眼、得意、困）。 */
+  lid: number;
+  /** 眼皮线对称倾斜。 */
+  lidSlant: number;
+
+  mouthOpen: number;
+  mouthWide: number;
+  smile: number;
+
+  /** 手/脚末端目标（世界坐标）。可达时几何末端与目标严格重合。 */
+  hands: Record<Side, Vec2>;
+  grip: Record<Side, number>;
+  spread: Record<Side, number>;
+  /** 软管弯曲侧（±1），由运动层带滞回选择。 */
+  armBend: Record<Side, number>;
+  feet: Record<Side, Vec2>;
+  /** 脚掌朝向（世界弧度）。 */
+  footAngle: Record<Side, number>;
+  legBend: Record<Side, number>;
+}
+
+export function restHandWorld(side: Side, root: Vec2, facing = 1, scale = 1): Vec2 {
+  const hand = ARMS[side].restHand;
+  return { x: root.x + hand.x * facing * scale, y: root.y + hand.y * scale };
+}
+
+export function restFootWorld(side: Side, root: Vec2, facing = 1, scale = 1): Vec2 {
+  const foot = LEGS[side].restFoot;
+  return { x: root.x + foot.x * facing * scale, y: root.y + GROUND_OFFSET * scale };
+}
+
+/** 与母版完全一致的静止姿态。 */
+export function restPose(root: Vec2 = { x: 0, y: 0 }, facing = 1, scale = 1): Pose {
+  return {
+    root: { ...root },
+    rot: 0,
+    facing,
+    scale,
+    squash: 0,
+    lean: 0,
+    headTilt: 0,
+    lookX: 0,
+    lookY: 0,
+    eyeOpen: 1,
+    eyeCurve: 0,
+    eyeSlant: 0,
+    eyeSize: 1,
+    lid: 0,
+    lidSlant: 0,
+    mouthOpen: 0,
+    mouthWide: 0,
+    smile: 0,
+    hands: { L: restHandWorld("L", root, facing, scale), R: restHandWorld("R", root, facing, scale) },
+    grip: { L: 0, R: 0 },
+    spread: { L: 0, R: 0 },
+    armBend: { L: -1, R: 1 },
+    feet: { L: restFootWorld("L", root, facing, scale), R: restFootWorld("R", root, facing, scale) },
+    footAngle: { L: facing >= 0 ? 0 : Math.PI, R: facing >= 0 ? 0 : Math.PI },
+    legBend: { L: kneeBend(facing), R: kneeBend(facing) },
+  };
+}
+
+/**
+ * 直立、腿朝下时的弯曲侧：膝盖朝嘴所在的一侧（面朝方向）鼓起，像人的膝盖。
+ * `solveHose` 让弧线鼓向 perp(髋→脚)·sign(bend)；腿朝下时 perp 指向身后，所以取 `-mirror`。
+ * 运动层（`CharacterMotor.kneeSide`）按身体实际的前方逐帧选择，这里只给静止姿态用。
+ */
+export function kneeBend(mirror: number): number {
+  return mirror < 0 ? 1 : -1;
+}
+
+export function clonePose(p: Pose): Pose {
+  return {
+    ...p,
+    root: { ...p.root },
+    hands: { L: { ...p.hands.L }, R: { ...p.hands.R } },
+    grip: { ...p.grip },
+    spread: { ...p.spread },
+    armBend: { ...p.armBend },
+    feet: { L: { ...p.feet.L }, R: { ...p.feet.R } },
+    footAngle: { ...p.footAngle },
+    legBend: { ...p.legBend },
+  };
+}

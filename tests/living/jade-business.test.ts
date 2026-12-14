@@ -1,0 +1,262 @@
+import { describe, expect, it } from "vitest";
+import { Rng } from "../../src/living/core/random";
+import { RECIPE_IDS, RECIPES, RESULT_IDS, RESULTS, type RecipeId, type ResultId } from "../../src/living/jade/catalog";
+import { area, splitPolygon, type Polygon } from "../../src/living/jade/geometry";
+import { appraise, createStone, interiorAt, readWindow } from "../../src/living/jade/material";
+import type { ActorContext } from "../../src/living/motion/action-library";
+import { ActionRunner, type Script } from "../../src/living/motion/actions";
+import { businessScript, craftStep, cutStone, nextBusinessStep, restock } from "../../src/living/motion/jade-actions";
+import { CharacterMotor } from "../../src/living/motion/motor";
+import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
+import { Effects } from "../../src/living/scene/effects";
+import { LAYOUT, StallScene, WORLD } from "../../src/living/scene/stall-scene";
+
+const DT = 1 / 120;
+
+/** 无渲染的完整世界：与应用里同一套 motor / scene / 动作代码。 */
+function makeShop(result: ResultId, seed = 11) {
+  const scene = new StallScene(seed);
+  scene.forced = result;
+  scene.clearPieces();
+  scene.newStone(LAYOUT.stoneHome);
+  const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
+  const rng = new Rng(seed);
+  const effects = new Effects(rng);
+  const ctx: ActorContext = { motor, scene, effects, rng };
+  const runner = new ActionRunner();
+  /** 单步时检查的不变量：工件不离开世界；返回违例描述（无则 null）。 */
+  const violation = (): string | null => {
+    for (const p of scene.pieces) {
+      if (p.gone) continue;
+      if (!(p.pos.x > -20 && p.pos.x < WORLD.width + 20 && p.pos.y > -20 && p.pos.y < WORLD.height + 20)) {
+        return `${p.form} left the world at (${p.pos.x.toFixed(1)}, ${p.pos.y.toFixed(1)})`;
+      }
+    }
+    return null;
+  };
+  /** 跑一个动作直到结束（或超时），返回用时。 */
+  const run = (name: string, script: Script, limit = 120): number => {
+    runner.play(name, script, 0);
+    let t = 0;
+    while (runner.busy && t < limit) {
+      runner.step(DT);
+      motor.step(DT);
+      scene.update(DT, motor);
+      effects.update(DT);
+      t += DT;
+      const v = violation();
+      if (v) throw new Error(`${name}: ${v}`);
+    }
+    return t;
+  };
+  return { scene, motor, ctx, run };
+}
+
+describe("jade material: one sampling decides everything", () => {
+  it("the same seed and branch always give the same stone", () => {
+    for (const id of RESULT_IDS) {
+      const a = createStone(4242, id);
+      const b = createStone(4242, id);
+      expect(appraise(a)).toEqual(appraise(b));
+      for (const [u, v] of [[0, 0], [0.4, -0.3], [-0.6, 0.2]]) {
+        expect(interiorAt(a, u, v)).toEqual(interiorAt(b, u, v));
+      }
+    }
+  });
+
+  it("every branch lists recipes that exist, and dud/cracked branches never get premium products", () => {
+    for (const id of RESULT_IDS) {
+      const def = RESULTS[id];
+      expect(def.recipes.length).toBeGreaterThan(0);
+      for (const r of def.recipes) {
+        expect(RECIPES[r]).toBeDefined();
+        if (def.tier === "common") expect(RECIPES[r].premium).toBe(false);
+      }
+    }
+    // 每个配方至少被一个分支用到。
+    const used = new Set(RESULT_IDS.flatMap((id) => RESULTS[id].recipes));
+    for (const r of RECIPE_IDS) expect(used.has(r)).toBe(true);
+  });
+
+  it("appraisal ranks a plain dud below imperial green on average", () => {
+    const mean = (id: ResultId): number => {
+      let sum = 0;
+      for (let s = 1; s <= 24; s += 1) sum += appraise(createStone(s * 7919, id)).optimism;
+      return sum / 24;
+    };
+    expect(mean("dud_plain")).toBeLessThan(mean("imperial_round") - 0.3);
+  });
+
+  it("window reads follow the interior: imperial reads green, a dud never does", () => {
+    let green = 0;
+    let dudGreen = 0;
+    for (let s = 1; s <= 24; s += 1) {
+      const deep = { u: 0.2, v: -0.2, radius: 0.28, depth: 0.25 };
+      if (readWindow(createStone(s * 104729, "imperial_round"), deep).verdict === "green") green += 1;
+      if (readWindow(createStone(s * 104729, "dud_plain"), deep).verdict === "green") dudGreen += 1;
+    }
+    expect(green).toBeGreaterThan(18);
+    expect(dudGreen).toBe(0);
+  });
+
+  it("cutting a stone outline conserves its area", () => {
+    const stone = createStone(99, "imperial_round");
+    const outline: Polygon = stone.shape.outline;
+    for (const [ax, nx, ny] of [[0, 1, 0], [3, 0.9, 0.3], [-4, 0.6, -0.8]]) {
+      const n = Math.hypot(nx, ny);
+      const split = splitPolygon(outline, { x: ax, y: -8 }, { x: nx / n, y: ny / n });
+      expect(Math.abs(area(split.front)) + Math.abs(area(split.back))).toBeCloseTo(Math.abs(area(outline)), 6);
+      expect(split.cut).not.toBeNull();
+    }
+  });
+});
+
+/** 给已有世界造一个“跑完一个动作”的函数（打断测试用）。 */
+function makeShopRunner(scene: StallScene, ctx: ActorContext) {
+  const runner = new ActionRunner();
+  return (name: string, script: Script, limit = 120): number => {
+    runner.play(name, script, 0);
+    let t = 0;
+    while (runner.busy && t < limit) {
+      runner.step(DT);
+      ctx.motor.step(DT);
+      scene.update(DT, ctx.motor);
+      ctx.effects.update(DT);
+      t += DT;
+    }
+    return t;
+  };
+}
+
+/** 每个配方都找一个会出它的分支，切开后强制这个配方，整单做完。 */
+function recipeCases(): Array<[RecipeId, ResultId]> {
+  return RECIPE_IDS.map((r) => [r, RESULT_IDS.find((id) => RESULTS[id].recipes.includes(r)) as ResultId]);
+}
+
+describe("business actions run headless with the real motor and props", () => {
+  it.each(recipeCases())("%s (from %s): cut, craft every stage, show, restock", { timeout: 20_000 }, (recipe, result) => {
+    const shop = makeShop(result);
+    const { scene, ctx, run } = shop;
+
+    run("cutStone", cutStone(ctx));
+    expect(scene.work.stage).toBe("cut");
+    expect(scene.props.cutter.stowed).toBe(true);
+
+    scene.work.recipe = recipe;
+    const stages = RECIPES[recipe].stages;
+    for (let i = 0; i < stages.length; i += 1) {
+      const t = run("craftStep", craftStep(ctx), 90);
+      expect(t, `${stages[i]} should finish`).toBeLessThan(90);
+      expect(scene.work.stageIndex).toBe(i + 1);
+    }
+    expect(scene.work.stage).toBe("shown");
+
+    const def = RECIPES[recipe];
+    if (def.product) {
+      const product = scene.work.product ?? scene.stone;
+      expect(product, "something is on show").toBeTruthy();
+      // 成品摆在托盘上（托盘在台面上）。
+      expect(product?.seated?.on).toBe(scene.props.tray);
+      expect(scene.props.tray.stowed).toBe(false);
+      // 取料的配方：原料上留下成品形状的洞。
+      const carves = def.stages.some((s) => ["core_bangle", "contour_cut", "round_cabochon", "carve_rough"].includes(s));
+      if (carves) {
+        const sources = scene.pieces.filter((p) => !p.gone && p.holes.length > 0);
+        expect(sources.length).toBe(1);
+      }
+    } else {
+      // 废料 / 裂料：桌面清空。
+      expect(scene.pieces.filter((p) => !p.gone).length).toBe(0);
+    }
+
+    run("restock", restock(ctx));
+    const left = scene.pieces.filter((p) => !p.gone);
+    expect(left.length).toBe(1);
+    expect(left[0].form).toBe("raw");
+    expect(scene.work.stage).toBe("raw");
+    expect(scene.props.tray.stowed).toBe(true);
+    // 托盘握点复原（展示时挪到了中心）。
+    expect(scene.props.tray.grip).toEqual({ x: 0, y: 0 });
+  });
+
+  it("the cutter comes out from behind the tablecloth and goes back behind it: it never changes layer while overlapping the table", () => {
+    const { scene, ctx, motor } = makeShop("imperial_round", 7);
+    const cutter = scene.props.cutter;
+    const runner = new ActionRunner();
+    let prevOver = scene.handOver.R;
+    let prevHolder = cutter.holder;
+    let switches = 0;
+    let grabs = 0;
+    runner.play("cutStone", cutStone(ctx), 0);
+    let t = 0;
+    while (runner.busy && t < 90) {
+      runner.step(DT);
+      motor.step(DT);
+      scene.update(DT, motor);
+      ctx.effects.update(DT);
+      t += DT;
+      if (cutter.holder === "R" && prevHolder === null && cutter.stowed) {
+        grabs += 1;
+        expect(scene.handOver.R, "reached under the table for the stowed machine").toBe(false);
+      }
+      if (cutter.holder === "R" && scene.handOver.R !== prevOver) {
+        switches += 1;
+        const b = cutter.worldBox();
+        const overlapsTable = b.x1 > LAYOUT.spanX[0] && b.x0 < LAYOUT.spanX[1];
+        expect(!overlapsTable || b.y1 < LAYOUT.backEdgeY + 3, `layer switched with the machine bottom at ${b.y1.toFixed(1)}`).toBe(true);
+      }
+      prevOver = scene.handOver.R;
+      prevHolder = cutter.holder;
+    }
+    expect(grabs).toBe(1);
+    // 掏出来换到桌前一次，收回去换到桌后一次。
+    expect(switches).toBeGreaterThanOrEqual(2);
+    expect(cutter.stowed).toBe(true);
+  }, 30_000);
+
+  it("a cut interrupted right after the split is tidied up before crafting (parts out of the cutter, cutter stowed)", () => {
+    for (const cancelAt of [23, 30]) {
+      const { scene, ctx, motor } = makeShop("imperial_round", 5);
+      const runner = new ActionRunner();
+      const effects = ctx.effects;
+      let t = 0;
+      runner.play("cutStone", cutStone(ctx), 0);
+      while (runner.busy && t < cancelAt) {
+        runner.step(DT);
+        motor.step(DT);
+        scene.update(DT, motor);
+        effects.update(DT);
+        t += DT;
+      }
+      expect(scene.work.stage, "the split happened before the interruption").toBe("cut");
+      runner.cancel();
+      makeShopRunner(scene, ctx)("craftStep", craftStep(ctx), 90);
+      expect(scene.props.cutter.stowed).toBe(true);
+      expect(scene.pieces.some((p) => !p.gone && p.seated?.on === scene.props.cutter)).toBe(false);
+      expect(scene.work.stageIndex).toBe(1);
+    }
+  }, 30_000);
+
+  it("the scheduler always has a next step and a full order ends back at a raw stone", () => {
+    for (const result of ["imperial_round", "dud_plain", "cracked_mixed", "white_mist_jade"] as const) {
+      const shop = makeShop(result, 23);
+      const { scene, ctx, run } = shop;
+      const seen: string[] = [];
+      let guard = 0;
+      let restocked = false;
+      while (!restocked && guard < 40) {
+        guard += 1;
+        const step = nextBusinessStep(ctx, Number.POSITIVE_INFINITY);
+        expect(step, `${result} at ${scene.work.stage}`).not.toBeNull();
+        if (!step) break;
+        seen.push(step);
+        run(step, businessScript(ctx, step));
+        if (step === "restock") restocked = true;
+      }
+      expect(restocked, `${result}: ${seen.join(" → ")}`).toBe(true);
+      expect(seen[0]).toBe("inspectStone");
+      expect(seen).toContain("cutStone");
+      expect(scene.work.stage).toBe("raw");
+    }
+  }, 60_000);
+});

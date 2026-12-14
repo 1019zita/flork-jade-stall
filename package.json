@@ -1,0 +1,30 @@
+{
+  "name": "flork-jade-stall",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Flork 赌石摊：一只住在 Windows 桌面上的赌石摊老板桌宠（Tauri + Canvas 程序动画）",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/1019zita/flork-jade-stall.git"
+  },
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "build:web": "tsc && vite build --base ./",
+    "test": "vitest run",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "typescript": "~6.0.3",
+    "vite": "^8.0.16",
+    "vitest": "^4.0.0"
+  }
+}

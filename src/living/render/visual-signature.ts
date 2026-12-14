@@ -1,0 +1,237 @@
+import type { Vec2 } from "../core/math";
+import { JadePiece } from "../jade/piece";
+import { MARK_IDS, type MarkId } from "../motion/expressions";
+import { SIDES } from "../rig/flork-model";
+import type { Prop } from "../scene/props";
+import type { Frame, View } from "./compositor";
+
+/**
+ * 画面签名（docs/HOW-IT-WORKS.md §4）：把合成器会画出来的东西压成一串“屏幕像素量”，外加一个离散键，
+ * 供呈现节拍器判断“和上次呈现相比，画面变了多少”。
+ *
+ * - `values`：位置直接换成 CSS 像素；转角取道具包围盒两个对角点的位置（转动多少就是角点走了多少像素）；
+ *   0–1 的量（透明度、进度、表情标记强度）按 `AMOUNT_PX` 换算——变 3% 左右才算变了 0.75 像素。
+ * - `key`：层序与离散状态（谁拿着什么、收没收、开没开、有几块料几个洞……），变了必须重画。
+ * - `urgent`：靠时间驱动、签名表达不了的动画，以及拖拽、空中：逐帧画。
+ *
+ * 新增画面元素时要在这里登记；漏掉的东西最多晚一个线条沸腾节拍（1/9 秒）出现——沸腾换帧时总会整帧重画。
+ */
+
+/** 0–1 的量变化 1 相当于多少 CSS 像素。 */
+export const AMOUNT_PX = 24;
+
+/** 合成器的“画不画”门槛（漫画标记强度、气泡弹出量、透光量都按它判断）。 */
+const DRAWN = 0.02;
+
+/** 气泡随弹出量缩放：按气泡的大致宽度（世界单位）换算成像素。 */
+const BUBBLE_LEVER = 64;
+
+/** 不随时间抖动的漫画标记（只有强度变化，按普通的量比较）。其余标记会随时间摆动、漂移，出现时逐帧画。 */
+const STILL_MARKS: ReadonlySet<MarkId> = new Set<MarkId>(["blush"]);
+
+/** 开着会随时间震动/转动的机器。 */
+const ANIMATED_TOOLS: ReadonlySet<string> = new Set(["cutter", "grinder"]);
+
+export interface SampleContext {
+  /** 正在拖角色或摊位。 */
+  pointer: boolean;
+  /** 调试镜头 / 调试叠加 / 画风：变了要重画。 */
+  focus: boolean;
+  style: string;
+  boil: number;
+}
+
+export class VisualSampler {
+  values = new Float64Array(1024);
+  count = 0;
+  key = "";
+  urgent: string | null = null;
+
+  private k = 1;
+  private readonly keyParts: string[] = [];
+
+  sample(frame: Frame, view: View, ctx: SampleContext): void {
+    const { motor, scene, effects } = frame;
+    this.count = 0;
+    this.keyParts.length = 0;
+    this.urgent = null;
+    this.k = view.scale;
+    const k = view.scale;
+
+    // 拖拽、空中：逐帧（被甩着的时候什么都在快速变）。
+    if (ctx.pointer) this.urgent = "pointer";
+    else if (motor.mode !== "ground") this.urgent = motor.mode;
+    else if (frame.debug) this.urgent = "debug";
+
+    this.keyParts.push(
+      `v${view.scale.toFixed(4)},${view.ox.toFixed(2)},${view.oy.toFixed(2)},${view.dpr},${view.width},${view.height}`,
+      ctx.style,
+      ctx.boil.toFixed(3),
+      ctx.focus ? "F" : "",
+    );
+
+    // 角色：轮廓、四肢（含手指脚掌）、眼睛、眼皮、头部锚点（气泡和漫画标记挂在头上）。
+    const geo = motor.geometry;
+    this.points(geo.contour);
+    for (const side of SIDES) {
+      for (const limb of [geo.arms[side], geo.legs[side]]) {
+        this.points(limb.points);
+        for (const [a, b] of limb.tips) {
+          this.point(a);
+          this.point(b);
+        }
+      }
+      this.keyParts.push(geo.arms[side].front ? "f" : "b", scene.handOver[side] ? "o" : "u", scene.gloved[side] ? "g" : "");
+    }
+    // 眼睛、眼皮是粗笔画：线宽（睁眼程度、眼睛大小）也是画面的一部分。
+    for (const stroke of [...geo.eyes, ...geo.lids]) {
+      this.points(stroke.points);
+      this.push(stroke.width * k);
+    }
+    this.push(geo.lineWidth * k);
+    this.point(geo.head.center);
+    this.point(geo.head.top);
+    this.keyParts.push(`${geo.contour.length}/${geo.eyes.length}/${geo.lids.length}`);
+
+    // 影子（与合成器同一算法）：位置与大小。
+    const floorY = scene.floorAt(motor.root.x);
+    const lift = Math.max(0, floorY - (motor.root.y + 26.3 * motor.scale));
+    const shadowK = Math.max(0, 1 - lift / 160);
+    this.push(motor.root.x * k);
+    this.push(floorY * k);
+    this.push(24 * (0.5 + 0.5 * shadowK) * k);
+
+    // 道具与工件。
+    for (const prop of scene.allProps()) this.prop(prop);
+
+    // 手电光束。
+    const beam = scene.beam();
+    if (beam) {
+      // 光束扇形的三个顶点（原点和两条边的远端）：平移、转动、张角的合成位移都落在它们上面。
+      this.point(beam.origin);
+      for (const a of [beam.angle - beam.halfAngle, beam.angle + beam.halfAngle]) {
+        this.push((beam.origin.x + Math.cos(a) * beam.length) * k);
+        this.push((beam.origin.y + Math.sin(a) * beam.length) * k);
+      }
+      this.keyParts.push("beam");
+    }
+
+    // 漫画标记：强度按量比较；画不画（强度过 0.02）进离散键；会随时间摆动的标记出现时逐帧画。
+    const marks = motor.markValues();
+    let shownMarks = "m:";
+    for (const id of MARK_IDS) {
+      const v = marks[id];
+      this.push(v * AMOUNT_PX);
+      if (v <= DRAWN) continue;
+      shownMarks += `${id},`;
+      if (!STILL_MARKS.has(id) && this.urgent === null) this.urgent = `mark:${id}`;
+    }
+    this.keyParts.push(shownMarks);
+
+    // 气泡与粒子。
+    const bubble = effects.bubble;
+    if (bubble) {
+      this.push(Math.max(0, bubble.pop.y) * BUBBLE_LEVER * k);
+      this.keyParts.push(`b:${bubble.sprite ?? ""}:${bubble.text ?? ""}:${bubble.piece?.spec.id ?? ""}:${bubble.pop.y >= DRAWN ? "shown" : ""}`);
+    }
+    // 粒子有寿命，飞着时逐帧；数量进键：最后一粒消失的那一拍也要画（否则会在屏幕上多留一会儿）。
+    if (effects.particles.length > 0 && this.urgent === null) this.urgent = "particles";
+    this.keyParts.push(`p:${effects.particles.length}`);
+
+    this.key = this.keyParts.join("|");
+  }
+
+  private prop(prop: Prop): void {
+    const k = this.k;
+    if (prop.gone) return;
+    const parts = this.keyParts;
+    parts.push(`${prop.spec.id}:${prop.holder ?? "-"}:${prop.stowed ? "s" : ""}${prop.on ? "on" : ""}`);
+    if (prop.on && ANIMATED_TOOLS.has(prop.spec.id) && this.urgent === null) this.urgent = `tool:${prop.spec.id}`;
+    this.push(prop.glow.y * AMOUNT_PX);
+    if (prop.glow.y > DRAWN) parts.push("glow");
+
+    if (!(prop instanceof JadePiece)) {
+      const b = prop.sprite?.bbox ?? { x0: prop.grip.x - 10, y0: prop.grip.y - 10, x1: prop.grip.x + 10, y1: prop.grip.y + 10 };
+      this.corners(prop, b.x0, b.y0, b.x1, b.y1);
+      return;
+    }
+
+    // 工件：两个对角点 + 各种加工进度（按工件尺寸换算成像素）+ 离散的形态与数量。
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const p of prop.outline) {
+      if (p.x < x0) x0 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.x > x1) x1 = p.x;
+      if (p.y > y1) y1 = p.y;
+    }
+    // 与玉料画家同一个变换（含翻面时的水平压缩 squeeze）。
+    const c = Math.cos(prop.angle);
+    const s = Math.sin(prop.angle);
+    const sx = prop.fx * prop.squeeze;
+    for (const [x, y] of [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ]) {
+      const lx = (x - prop.grip.x) * sx;
+      const ly = y - prop.grip.y;
+      this.push((prop.pos.x + lx * c - ly * s) * k);
+      this.push((prop.pos.y + lx * s + ly * c) * k);
+    }
+    const lever = Math.max(x1 - x0, y1 - y0, 1) * k;
+    this.push(prop.turn.y * lever);
+    this.push(prop.wet.y * AMOUNT_PX);
+    this.push(prop.polish * AMOUNT_PX);
+    this.push(prop.decrust * lever);
+    this.push((prop.cutting?.progress ?? 0) * lever);
+    for (const w of prop.windows) {
+      this.push(w.open * w.radius * k);
+      this.push(w.depth * AMOUNT_PX);
+    }
+    for (const m of prop.marks) this.push(m.progress * lever);
+    const pr = prop.product;
+    if (pr) {
+      this.push(pr.frosted * AMOUNT_PX);
+      for (const v of [pr.carve, pr.drilled, pr.cord, pr.setting, pr.stand]) this.push(v * lever);
+    }
+    parts.push(
+      `${prop.form}:${prop.outline.length}:${prop.holes.length}:${prop.cuts.length}:${prop.marks.length}:${prop.windows.length}` +
+        `:${prop.face ? "F" : ""}${prop.back ? "B" : ""}${prop.backlit ? "L" : ""}${prop.grinding ? "G" : ""}${prop.cutting ? "C" : ""}` +
+        `:${prop.seated?.on.spec.id ?? ""}:${pr ? `${pr.kind}/${pr.shape.kind}` : ""}`,
+    );
+  }
+
+  /**
+   * 包围盒四个角的世界位置：道具的平移、转动、翻面、缩放都是仿射变换，
+   * 盒内任何一点的位移都不超过四个角里最大的那个（凸性），所以四个角就够了。
+   */
+  private corners(prop: Prop, x0: number, y0: number, x1: number, y1: number): void {
+    this.point(prop.toWorld({ x: x0, y: y0 }));
+    this.point(prop.toWorld({ x: x1, y: y0 }));
+    this.point(prop.toWorld({ x: x1, y: y1 }));
+    this.point(prop.toWorld({ x: x0, y: y1 }));
+  }
+
+  private points(pts: readonly Vec2[]): void {
+    for (const p of pts) this.point(p);
+  }
+
+  private point(p: Vec2): void {
+    this.push(p.x * this.k);
+    this.push(p.y * this.k);
+  }
+
+  private push(v: number): void {
+    if (this.count === this.values.length) {
+      const grown = new Float64Array(this.values.length * 2);
+      grown.set(this.values);
+      this.values = grown;
+    }
+    this.values[this.count] = v;
+    this.count += 1;
+  }
+}

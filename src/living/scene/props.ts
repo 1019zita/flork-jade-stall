@@ -1,0 +1,252 @@
+import { Dyn1, Dyn2, SPRING } from "../core/dynamics";
+import { add, rotate, sub, wrapAngle, type Vec2 } from "../core/math";
+import type { Side } from "../rig/flork-model";
+import type { Sprite } from "../render/images";
+import type { SpriteKey } from "./assets";
+
+/** 台面工具（固定集合）。玉料工件是动态生成的 `JadePiece`，也继承 `Prop`。 */
+export type ToolId = "flashlight" | "magnifier" | "cutter" | "marker" | "spray" | "grinder" | "tray";
+
+/** 道具的“可抓取定义”：贴图上的握点与朝向，接触由此保证，而不是由每帧手调坐标保证。 */
+export interface PropSpec {
+  id: string;
+  /** 贴图道具；程序化绘制的道具（玉料、磨头笔、托盘）没有贴图。 */
+  sprite?: SpriteKey;
+  /** 世界单位 / 图像像素。 */
+  scale: number;
+  /** 握点（图像像素）。被拿着时它永远等于手的末端。 */
+  grip: Vec2;
+  /** 道具“前方”在图像中的角度：手电筒的光轴、放大镜手柄→镜片方向。 */
+  axis: number;
+  /** 初始静止位置（握点的世界坐标）与图像转角。 */
+  home: Vec2;
+  homeAngle: number;
+  /** 不用时收在桌下（画在桌布后面）。 */
+  stowed?: boolean;
+  /** 被拿着且没有指定瞄准方向时，前方的默认局部角度（面朝 +x）。 */
+  holdAim: number;
+  /** 特征点（图像像素）：光源、镜片中心、石头中心等。 */
+  points: Partial<Record<"lens" | "center" | "top" | "tip" | "nozzle" | "handle2" | "blade" | "seat" | "base", Vec2>>;
+  /** 镜片半径（图像像素）。 */
+  lensRadius?: number;
+  /** 贴图本身朝左（喷壶嘴朝左）：始终镜像绘制，拿在面朝右的手里时嘴朝前。 */
+  flipHeld?: boolean;
+  /**
+   * 外形范围（图像像素的若干点）。没有贴图的程序化道具靠它估计占地；
+   * 有贴图的道具缺省用贴图的不透明包围盒。无渲染（测试）时也要能算，所以收在桌下的大件写在这里。
+   */
+  extent?: Vec2[];
+}
+
+/** 世界坐标的轴对齐包围盒。 */
+export interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export function boxOf(points: readonly Vec2[]): Box {
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const p of points) {
+    if (p.x < box.x0) box.x0 = p.x;
+    if (p.x > box.x1) box.x1 = p.x;
+    if (p.y < box.y0) box.y0 = p.y;
+    if (p.y > box.y1) box.y1 = p.y;
+  }
+  return box;
+}
+
+/**
+ * 场景道具。三种状态：放在桌上、被某只手拿着、被松开后飞回原位。
+ *
+ * 拿着时位置不经任何插值，直接取手的几何末端：手和道具在构造上就不可能分离，
+ * 旧方案里“道具与手错位”的问题从数据结构层面消失。
+ */
+export class Prop {
+  readonly spec: PropSpec;
+  sprite: Sprite | null = null;
+  /** 握点的世界坐标。 */
+  pos: Vec2;
+  /** 图像转角（世界）。 */
+  angle: number;
+  /** 水平缩放（随持有者转身连续翻面）。 */
+  fx = 1;
+  holder: Side | null = null;
+  /** 拿着时前方的目标世界角度；null 用默认持握角。 */
+  aim: number | null = null;
+  /** 拿着时让前方始终指向某个世界点（优先于 `aim`）。 */
+  aimAt: (() => Vec2) | null = null;
+  /** 手电筒是否打开。 */
+  on = false;
+  /** 石头被照亮时的透光程度（0–1）。 */
+  readonly glow = new Dyn1(SPRING.face, 0);
+  glowTarget = 0;
+  /** 当前的静止位置（握点）与转角：放到哪里就停在哪里。 */
+  rest: Vec2;
+  restAngle: number;
+  /** 收在桌下：画在桌子后面、不参与点击。 */
+  stowed: boolean;
+  /** 不再存在于场景中（被扫走的碎屑等）。 */
+  gone = false;
+  /** 当前握点（图像像素）。工件可以换握点：从顶上抓起、放下时仍以底部着桌。 */
+  grip: Vec2;
+
+  private readonly posDyn: Dyn2;
+  private readonly angleDyn: Dyn1;
+  /** 连续展开的目标角（避免跨越 ±π 时目标跳变 2π 造成弹簧冲击）。 */
+  private angleGoal: number;
+
+  constructor(spec: PropSpec) {
+    this.spec = spec;
+    this.grip = { ...spec.grip };
+    this.pos = { ...spec.home };
+    this.angle = spec.homeAngle;
+    this.rest = { ...spec.home };
+    this.restAngle = spec.homeAngle;
+    this.stowed = spec.stowed ?? false;
+    if (spec.flipHeld) this.fx = -1;
+    this.posDyn = new Dyn2(SPRING.hold, spec.home);
+    this.angleDyn = new Dyn1(SPRING.propTurn, spec.homeAngle);
+    this.angleGoal = spec.homeAngle;
+  }
+
+  /**
+   * 换握点（不移动道具）：手要抓住的点变成新的握点，静止位置随之换算。
+   */
+  regrip(g: Vec2): void {
+    const s = this.spec.scale;
+    const fxs = Math.sign(this.fx) || 1;
+    const world = this.toWorld(g);
+    const d = rotate({ x: (g.x - this.grip.x) * s * fxs, y: (g.y - this.grip.y) * s }, this.restAngle);
+    this.rest = { x: this.rest.x + d.x, y: this.rest.y + d.y };
+    this.grip = { ...g };
+    this.pos = world;
+    this.posDyn.reset(world);
+  }
+
+  /** 让局部点 `origin`（工件为底部中心）静止时落在 `base` 处所需的握点静止位置。 */
+  restFor(base: Vec2, angle = 0, origin: Vec2 = { x: 0, y: 0 }): Vec2 {
+    const s = this.spec.scale;
+    const fxs = Math.sign(this.fx) || 1;
+    const d = rotate({ x: (this.grip.x - origin.x) * s * fxs, y: (this.grip.y - origin.y) * s }, angle);
+    return { x: base.x + d.x, y: base.y + d.y };
+  }
+
+  /** 立即放到某处（不经过弹簧）：生成新工件、切开后的两半各就各位。 */
+  teleport(pos: Vec2, angle = this.restAngle): void {
+    this.pos = { ...pos };
+    this.rest = { ...pos };
+    this.angle = angle;
+    this.restAngle = angle;
+    this.angleGoal = angle;
+    this.posDyn.reset(pos);
+    this.angleDyn.reset(angle);
+  }
+
+  get held(): boolean {
+    return this.holder !== null;
+  }
+
+  /** 是否已静止在原位（可以再次被抓取）。 */
+  get resting(): boolean {
+    const v = this.posDyn.velocity;
+    return this.holder === null && Math.hypot(this.pos.x - this.rest.x, this.pos.y - this.rest.y) < 0.8 && Math.hypot(v.x, v.y) < 4;
+  }
+
+  attach(side: Side): void {
+    this.holder = side;
+  }
+
+  /** 松手：道具从当前位置自然落到静止位置（`rest`）。 */
+  detach(): void {
+    if (this.holder === null) return;
+    this.holder = null;
+    this.aim = null;
+    this.aimAt = null;
+    this.posDyn.reset(this.pos);
+  }
+
+  /** 图像像素 → 世界。 */
+  toWorld(p: Vec2): Vec2 {
+    const s = this.spec.scale;
+    const local = { x: (p.x - this.grip.x) * s * this.fx, y: (p.y - this.grip.y) * s };
+    return add(this.pos, rotate(local, this.angle));
+  }
+
+  /** 世界 → 图像像素。 */
+  toImage(w: Vec2): Vec2 {
+    const s = this.spec.scale;
+    const local = rotate(sub(w, this.pos), -this.angle);
+    const fx = Math.abs(this.fx) < 0.05 ? 0.05 * Math.sign(this.fx || 1) : this.fx;
+    return { x: local.x / (s * fx) + this.grip.x, y: local.y / s + this.grip.y };
+  }
+
+  /** 放回桌上时前方轴的世界角度（`fxSign` 为放下时的朝向）。 */
+  restForward(fxSign: number): number {
+    const restAngle = fxSign >= 0 ? this.restAngle : -this.restAngle;
+    return restAngle + Math.atan2(Math.sin(this.spec.axis), Math.sign(fxSign || 1) * Math.cos(this.spec.axis));
+  }
+
+  /** 前方轴的世界角度。 */
+  forwardAngle(): number {
+    return this.angle + Math.atan2(Math.sin(this.spec.axis), Math.sign(this.fx || 1) * Math.cos(this.spec.axis));
+  }
+
+  /** 静止时与桌面接触处的 y（排序用：越靠前越后画）。 */
+  baseY(): number {
+    const base = this.spec.points.base;
+    if (!base) return this.rest.y;
+    const s = this.spec.scale;
+    const local = { x: (base.x - this.grip.x) * s, y: (base.y - this.grip.y) * s };
+    return this.rest.y + rotate(local, this.restAngle).y;
+  }
+
+  point(name: keyof PropSpec["points"]): Vec2 {
+    const p = this.spec.points[name] ?? this.grip;
+    return this.toWorld(p);
+  }
+
+  /** 当前在世界里占的范围（拿在手里越过桌沿时，要整件都露出来才换层）。 */
+  worldBox(): Box {
+    let pts = this.spec.extent;
+    if (!pts && this.sprite) {
+      const b = this.sprite.bbox;
+      pts = [
+        { x: b.x0, y: b.y0 },
+        { x: b.x1, y: b.y0 },
+        { x: b.x1, y: b.y1 },
+        { x: b.x0, y: b.y1 },
+      ];
+    }
+    if (!pts) return { x0: this.pos.x - 2, y0: this.pos.y - 2, x1: this.pos.x + 2, y1: this.pos.y + 2 };
+    return boxOf(pts.map((p) => this.toWorld(p)));
+  }
+
+  /**
+   * 每步更新。`hand` 为持有者手的末端；`facing` 为持有者当前的连续面朝值。
+   */
+  update(dt: number, hand: Vec2 | null, facing: number): void {
+    if (this.holder !== null && hand) {
+      this.pos = { ...hand };
+      const face = Math.abs(facing) < 0.06 ? 0.06 * Math.sign(facing || 1) : Math.max(-1, Math.min(1, facing));
+      this.fx = this.spec.flipHeld ? -face : face;
+      const mirror = Math.sign(this.fx);
+      const target = this.aimAt?.() ?? null;
+      // 默认持握角跟着持有者的朝向（世界方向）；前方轴随贴图镜像。
+      const aim = target
+        ? Math.atan2(target.y - this.pos.y, target.x - this.pos.x)
+        : (this.aim ?? (face > 0 ? this.spec.holdAim : Math.PI - this.spec.holdAim));
+      const axisWorld = Math.atan2(Math.sin(this.spec.axis), mirror * Math.cos(this.spec.axis));
+      this.angleGoal += wrapAngle(aim - axisWorld - this.angleGoal);
+      this.angle = this.angleDyn.step(dt, this.angleGoal);
+      this.posDyn.reset(this.pos);
+    } else {
+      this.pos = this.posDyn.step(dt, this.rest);
+      const restAngle = this.fx >= 0 ? this.restAngle : -this.restAngle;
+      this.angleGoal += wrapAngle(restAngle - this.angleGoal);
+      this.angle = this.angleDyn.step(dt, this.angleGoal);
+    }
+    this.glow.step(dt, this.glowTarget);
+  }
+}

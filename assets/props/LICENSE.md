@@ -1,0 +1,14 @@
+# 道具图许可 / Props artwork license
+
+这个文件夹里的 18 张手绘道具图（桌子、凳子、原石、手电、放大镜、喷壶、记号笔、切割机、招牌、气泡和特效）采用
+[知识共享 署名-非商业性使用 4.0 国际许可协议（CC BY-NC 4.0）](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans)。
+
+- 可以：转载、改编、二次创作。
+- 条件：注明出处（“Flork 赌石摊 by 1019zita”，并附上 https://github.com/1019zita/flork-jade-stall ），不得用于商业目的。
+
+The hand-drawn props in this folder are licensed under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+Credit "Flork's Jade Stall by 1019zita" with a link to https://github.com/1019zita/flork-jade-stall. No commercial use.
+
+仓库里的代码（包括画出 Flork 本体和玉料的代码）是 MIT，见 [LICENSE](../../LICENSE)。
+The code in this repository is MIT, see [LICENSE](../../LICENSE).

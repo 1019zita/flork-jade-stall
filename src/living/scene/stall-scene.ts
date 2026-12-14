@@ -1,0 +1,504 @@
+import { angleOf, distance, pointInPolygon, smoothstep, sub, wrapAngle, type Vec2 } from "../core/math";
+import type { CharacterMotor, MotorEnvironment } from "../motion/motor";
+import { ARMS, SIDES, type Side } from "../rig/flork-model";
+import { spriteHit, type SpriteStore } from "../render/images";
+import type { RecipeId, ResultId } from "../jade/catalog";
+import { createStone, type WindowVerdict } from "../jade/material";
+import { JadePiece } from "../jade/piece";
+import { Prop, type Box, type PropSpec, type ToolId } from "./props";
+
+/**
+ * 摊位场景布局（世界单位 = 母版 SVG 单位）。
+ *
+ * 旧方案里每个状态都要单独校准“角色站哪、桌子在哪、道具在哪”，坐标散落在几十个常量里；
+ * 这里只有一份布局：角色、桌子、道具都在同一个世界坐标系里，动作只引用语义点（石头、手电、桌沿）。
+ */
+export const WORLD = { width: 292, height: 269 } as const;
+
+export const TABLE = {
+  sprite: "table" as const,
+  imageSize: { x: 1427, y: 747 },
+  scale: 0.14,
+  /** 贴图左上角的世界坐标。 */
+  origin: { x: 146 - 713.5 * 0.14, y: 152.3 - 77 * 0.14 },
+};
+
+const tableY = (imageY: number): number => TABLE.origin.y + imageY * TABLE.scale;
+const tableX = (imageX: number): number => TABLE.origin.x + imageX * TABLE.scale;
+/** 角色脚底所在地面（桌子后方）。 */
+const FLOOR_Y = tableY(77) + 64.3;
+
+/**
+ * 前排地面：桌腿、招牌着地的那条线。全屏时它贴着屏幕工作区的底边（任务栏上沿），
+ * 被扔到摊位以外的地方，脚就落在这条线上。
+ */
+export const FRONT_FLOOR_Y = tableY(669);
+
+/** 摊位在水平方向占的范围（招牌左缘 → 凳子右缘，含站在两头的角色）：全屏时据此把摊位摆到屏幕上。 */
+export const STALL_SPAN = { x0: 22, x1: 292 } as const;
+
+/** 摊位后排与前排地面之间的过渡坡宽度：从屏幕地面走回摊位就是沿这段坡“走进”桌子后面。 */
+const RAMP = 24;
+
+/**
+ * 屏幕（窗口可见范围）在世界坐标里的位置：全屏时由应用按窗口设置。
+ * 未设置时就是旧的“摊位小窗”：地面处处是后排，活动范围只在摊位内。
+ */
+export interface ScreenBounds {
+  left: number;
+  right: number;
+  top: number;
+  /** 屏幕地面（工作区底边）的世界 y。 */
+  floor: number;
+}
+
+export const LAYOUT = {
+  /** 桌面后沿（不透明区域的最高处）：它之上的东西不会被桌子挡住。 */
+  backEdgeY: tableY(77),
+  /** 桌面前沿。 */
+  frontEdgeY: tableY(268),
+  /** 桌布覆盖的水平范围。 */
+  spanX: [tableX(150), tableX(1278)] as const,
+  /** 桌面（透视四边形）。 */
+  tabletop: [
+    { x: tableX(330), y: tableY(88) },
+    { x: tableX(1120), y: tableY(88) },
+    { x: tableX(1185), y: tableY(268) },
+    { x: tableX(255), y: tableY(268) },
+  ] as const,
+  /** 角色脚底所在地面（桌子后方）。 */
+  floorY: FLOOR_Y,
+  homeX: 120,
+  minX: 45,
+  maxX: 262,
+  /**
+   * 桌子后面右端的小板凳（老板坐着等客）。贴图 small_stool.png（290×223）：
+   * `base` 前腿着地处、`seat` 凳面中心（坐下时身体底边中点落在这里），均为图像像素。
+   * 凳子一半露在桌布外面：坐着时能看见凳子和悬空的腿。
+   */
+  stool: { at: { x: 249, y: FLOOR_Y }, scale: 0.24, base: { x: 148, y: 195 }, seat: { x: 145, y: 60 } },
+  /** A 字招牌立在桌子左前方的地上。 */
+  sign: { at: { x: 44, y: tableY(667) }, scale: 0.09, base: { x: 205, y: 318 } },
+  /** 原石放在桌上的位置（底部中心）：前排右侧。 */
+  stoneHome: { x: 190, y: 177 },
+  /** 切石机放在桌上时底座中心的位置：前排中间（工作区）。 */
+  cutterBase: { x: 150, y: 178.5 },
+  /** 切开后两半的摆放位置（前排）：[另一半, 主件（接着在这里加工）]。 */
+  partSlots: [
+    { x: 197, y: 177.5 },
+    { x: 172, y: 177.5 },
+  ],
+  /** 托盘展示位（左端握点）：前排左侧。 */
+  trayShow: { x: 86, y: 178 },
+  /** 桌下货架（手要伸到桌布后面）。 */
+  shelfY: 184,
+} as const;
+
+/** 当前这块料走到了哪一步（营业循环据此决定下一步做什么）。 */
+export type WorkStage = "raw" | "inspected" | "windowed" | "cut" | "shown";
+
+export interface WorkState {
+  stage: WorkStage;
+  /** 看石之后老板心里的把握（-1…1，来自皮壳与透光，会看走眼）。 */
+  hunch: number;
+  /** 擦过的窗看到了什么。 */
+  windows: WindowVerdict[];
+  recipe: RecipeId | null;
+  /** 加工做到第几道工序（被打断后从这里接着做）。 */
+  stageIndex: number;
+  /** 切面上的取料中心（切面归一化坐标）。 */
+  carve: Vec2 | null;
+  /** 成品坯（取料之后）。 */
+  product: JadePiece | null;
+  /** 展示完成的时间（秒，场景时钟）。 */
+  shownAt: number;
+}
+
+const freshWork = (): WorkState => ({ stage: "raw", hunch: 0, windows: [], recipe: null, stageIndex: 0, carve: null, product: null, shownAt: 0 });
+
+/** 切石机贴图（435×287）的语义点。 */
+/** 握点在护罩顶上（像提工具箱一样提起来）；底座中心着桌。 */
+const CUTTER = { scale: 0.1, handle: { x: 255, y: 38 }, base: { x: 240, y: 250 } } as const;
+const cutterRest = (base: Vec2): Vec2 => ({
+  x: base.x + (CUTTER.handle.x - CUTTER.base.x) * CUTTER.scale,
+  y: base.y + (CUTTER.handle.y - CUTTER.base.y) * CUTTER.scale,
+});
+
+export const PROP_SPECS: Record<ToolId, PropSpec> = {
+  flashlight: {
+    id: "flashlight",
+    sprite: "flashlight",
+    scale: 0.11,
+    grip: { x: 140, y: 106 },
+    axis: Math.atan2(-19, 120),
+    home: { x: 168, y: 160.5 },
+    homeAngle: -Math.atan2(-19, 120),
+    holdAim: -0.35,
+    points: { lens: { x: 300, y: 84 } },
+  },
+  magnifier: {
+    id: "magnifier",
+    sprite: "magnifier",
+    scale: 0.095,
+    grip: { x: 68, y: 232 },
+    axis: Math.atan2(115 - 232, 148 - 68),
+    home: { x: 106, y: 161.5 },
+    homeAngle: 0.8,
+    holdAim: -1.1,
+    points: { lens: { x: 148, y: 115 } },
+    lensRadius: 70,
+  },
+  cutter: {
+    id: "cutter",
+    sprite: "cutter",
+    scale: CUTTER.scale,
+    grip: CUTTER.handle,
+    axis: 0,
+    home: cutterRest({ x: 150, y: LAYOUT.shelfY + 17 }),
+    homeAngle: 0,
+    holdAim: 0,
+    stowed: true,
+    // handle2：电机箱左侧（另一只手托着的地方）；seat：托槽底（石头底部落在这里，切线对准锯片）。
+    points: { handle2: { x: 62, y: 135 }, blade: { x: 255, y: 140 }, seat: { x: 255, y: 234 }, base: CUTTER.base },
+    // 贴图不透明范围（握点在护罩顶上，机身在握点下方约 22 个单位）。
+    extent: [
+      { x: 46, y: 32 },
+      { x: 388, y: 32 },
+      { x: 388, y: 255 },
+      { x: 46, y: 255 },
+    ],
+  },
+  marker: {
+    id: "marker",
+    sprite: "marker",
+    scale: 0.058,
+    grip: { x: 130, y: 85 },
+    axis: Math.atan2(160 - 85, 8 - 130),
+    home: { x: 128, y: 160 },
+    homeAngle: Math.PI - Math.atan2(160 - 85, 8 - 130) + 0.12,
+    holdAim: 1.25,
+    points: { tip: { x: 8, y: 160 } },
+  },
+  spray: {
+    id: "spray",
+    sprite: "spray",
+    scale: 0.062,
+    grip: { x: 95, y: 118 },
+    axis: Math.atan2(62 - 118, 18 - 95),
+    home: { x: 205 - (95 - 105) * 0.062, y: 161 + (118 - 300) * 0.062 },
+    homeAngle: 0,
+    // 贴图壶嘴朝左：镜像后壶嘴朝前，-0.63 让壶身直立。
+    holdAim: -0.63,
+    flipHeld: true,
+    points: { nozzle: { x: 18, y: 62 }, base: { x: 105, y: 300 } },
+  },
+  grinder: {
+    id: "grinder",
+    scale: 1,
+    grip: { x: 0, y: 0 },
+    axis: 0,
+    home: { x: 143, y: 159.5 },
+    homeAngle: Math.PI - 0.08,
+    holdAim: 0.9,
+    points: { tip: { x: 6.9, y: 0 } },
+  },
+  tray: {
+    id: "tray",
+    scale: 1,
+    grip: { x: 0, y: 0 },
+    axis: 0,
+    home: { x: 88, y: LAYOUT.shelfY },
+    homeAngle: 0,
+    holdAim: 0,
+    stowed: true,
+    points: { handle2: { x: 28, y: -0.5 }, seat: { x: 14, y: -3 } },
+    extent: [
+      { x: -0.2, y: -5.2 },
+      { x: 28.2, y: -5.2 },
+      { x: 28.2, y: 1.6 },
+      { x: -0.2, y: 1.6 },
+    ],
+  },
+};
+
+/** 切石机放到桌上时握点的静止位置。 */
+export const CUTTER_ON_TABLE = cutterRest(LAYOUT.cutterBase);
+
+const BEAM_LENGTH = 44;
+const BEAM_HALF_ANGLE = 0.3;
+
+export interface Beam {
+  origin: Vec2;
+  angle: number;
+  length: number;
+  halfAngle: number;
+}
+
+export class StallScene {
+  readonly props: Record<ToolId, Prop>;
+  /** 桌上（和手里）的玉料工件。 */
+  readonly pieces: JadePiece[] = [];
+  /** 当前正在处理的主工件（原石、选中的半块或成品）。 */
+  stone: JadePiece | null = null;
+  /** 每只手当前画在桌子前（true）还是桌子后（false）。 */
+  readonly handOver: Record<Side, boolean> = { L: false, R: false };
+  /** 戴着手套（清扫台面）。 */
+  readonly gloved: Record<Side, boolean> = { L: false, R: false };
+  sprites: SpriteStore | null = null;
+  work: WorkState = freshWork();
+  /** 调试：之后进的原石固定走某个结果分支。 */
+  forced: ResultId | null = null;
+  /** 控制台指定的配方（只对允许它的结果分支生效）；null 表示按权重随缘。 */
+  forcedRecipe: RecipeId | null = null;
+  /** 场景时钟（秒）。 */
+  time = 0;
+  private stoneCount = 0;
+
+  constructor(private readonly seed = 1) {
+    this.props = {
+      flashlight: new Prop(PROP_SPECS.flashlight),
+      magnifier: new Prop(PROP_SPECS.magnifier),
+      cutter: new Prop(PROP_SPECS.cutter),
+      marker: new Prop(PROP_SPECS.marker),
+      spray: new Prop(PROP_SPECS.spray),
+      grinder: new Prop(PROP_SPECS.grinder),
+      tray: new Prop(PROP_SPECS.tray),
+    };
+    this.newStone(LAYOUT.stoneHome);
+  }
+
+  attachSprites(store: SpriteStore): void {
+    this.sprites = store;
+    for (const prop of Object.values(this.props)) prop.sprite = prop.spec.sprite ? store.get(prop.spec.sprite) : null;
+  }
+
+  /** 工具与工件（绘制、更新、点击都遍历它）。 */
+  allProps(): Prop[] {
+    return [...Object.values(this.props), ...this.pieces.filter((p) => !p.gone)];
+  }
+
+  /**
+   * 进一块新原石：一次抽样定终身（同一 seed 序列可复现）。`forced` 用于调试固定分支。
+   */
+  newStone(at: Vec2, forced?: ResultId): JadePiece {
+    this.stoneCount += 1;
+    const stone = createStone(Math.imul(this.seed, 7919) + this.stoneCount * 104729, forced ?? this.forced ?? undefined);
+    const piece = JadePiece.raw(stone, at);
+    this.pieces.push(piece);
+    this.stone = piece;
+    this.work = freshWork();
+    return piece;
+  }
+
+  addPiece(piece: JadePiece): void {
+    this.pieces.push(piece);
+  }
+
+  removePiece(piece: JadePiece): void {
+    piece.gone = true;
+    const i = this.pieces.indexOf(piece);
+    if (i >= 0) this.pieces.splice(i, 1);
+    if (this.stone === piece) this.stone = null;
+  }
+
+  /** 清掉当前这块料留下的所有工件（成品售出/收起后）。 */
+  clearPieces(): void {
+    for (const p of [...this.pieces]) this.removePiece(p);
+  }
+
+  /** 全屏时的屏幕范围（世界坐标）；null = 只有摊位那么大的旧窗口。 */
+  screen: ScreenBounds | null = null;
+
+  /**
+   * x 处的地面：摊位范围内是桌子后排；摊位以外是屏幕地面（前排），两者之间是一段平滑的坡。
+   */
+  floorAt(x: number): number {
+    const s = this.screen;
+    if (!s || s.floor <= LAYOUT.floorY) return LAYOUT.floorY;
+    if (x >= LAYOUT.minX && x <= LAYOUT.maxX) return LAYOUT.floorY;
+    const t = x < LAYOUT.minX ? (LAYOUT.minX - x) / RAMP : (x - LAYOUT.maxX) / RAMP;
+    return LAYOUT.floorY + (s.floor - LAYOUT.floorY) * smoothstep(0, 1, t);
+  }
+
+  /** 人在摊位上（桌子后面那一排），而不是被扔到了屏幕别处。 */
+  atStall(x: number): boolean {
+    return x >= LAYOUT.minX - 1 && x <= LAYOUT.maxX + 1;
+  }
+
+  /**
+   * 角色运动层需要知道的环境：地面、活动范围、手如何绕过桌沿。
+   * 返回的是活的视图：全屏时窗口尺寸、摊位位置一变，活动范围立刻跟着变。
+   */
+  environment(): MotorEnvironment {
+    const scene = this;
+    return {
+      floorY: LAYOUT.floorY,
+      get minX() {
+        return scene.screen ? scene.screen.left + 16 : LAYOUT.minX;
+      },
+      get maxX() {
+        return scene.screen ? scene.screen.right - 16 : LAYOUT.maxX;
+      },
+      get edges() {
+        const s = scene.screen;
+        return s ? { left: s.left, right: s.right, top: s.top } : undefined;
+      },
+      // 全屏有整块屏幕可以飞：抛出速度上限放宽（撞到屏幕边会弹回来）。
+      get maxThrow() {
+        return scene.screen ? 980 : undefined;
+      },
+      floorAt: (x) => scene.floorAt(x),
+      routeHand: (side, goal, motor) => this.routeHand(side, goal, motor),
+    };
+  }
+
+  inTableSpan(x: number): boolean {
+    return x > LAYOUT.spanX[0] && x < LAYOUT.spanX[1];
+  }
+
+  onTabletop(p: Vec2): boolean {
+    return pointInPolygon(p, LAYOUT.tabletop);
+  }
+
+  /** 这只手的目标是否要求手在桌子前面（伸向桌面或拿着东西在胸前）。 */
+  private wantsOver(side: Side, goal: Vec2, motor: CharacterMotor): boolean {
+    if (motor.mode !== "ground") return false;
+    const g = motor.handGoal(side);
+    if (g.kind === "auto") return false;
+    // 动作声明了深度（伸到桌下货架 / 拿到桌面上）：按声明。
+    if (g.layer) return g.layer === "over";
+    // 目标在桌面以下：那是桌下货架，手要伸到桌布后面。
+    if (goal.y > LAYOUT.frontEdgeY + 2) return false;
+    return this.inTableSpan(goal.x) && goal.y > LAYOUT.backEdgeY - 40;
+  }
+
+  /** 这只手连同手里拿着的东西在世界里占的范围。 */
+  heldBox(side: Side, motor: CharacterMotor): Box {
+    const end = motor.handEnd(side);
+    const box = { x0: end.x - 2, y0: end.y - 2, x1: end.x + 2, y1: end.y + 2 };
+    for (const prop of this.allProps()) {
+      if (prop.holder !== side) continue;
+      const b = prop.worldBox();
+      box.x0 = Math.min(box.x0, b.x0);
+      box.y0 = Math.min(box.y0, b.y0);
+      box.x1 = Math.max(box.x1, b.x1);
+      box.y1 = Math.max(box.y1, b.y1);
+    }
+    return box;
+  }
+
+  /**
+   * 手（连同手里的东西）是否已经整个越过桌沿：在桌沿上方，或者根本不在桌子左右范围内。
+   * 只有这时换层才看不出来——否则机器下半截会在桌布前后“跳层”。
+   */
+  private clearOfTable(box: Box): boolean {
+    if (box.y1 < LAYOUT.backEdgeY - 1) return true;
+    return box.x1 <= LAYOUT.spanX[0] || box.x0 >= LAYOUT.spanX[1];
+  }
+
+  /**
+   * 手部路径：如果手要从桌子后面换到桌子前面（或反过来），必须先抬过桌沿。
+   * 这是“空间逻辑”的显式规则——旧方案里手穿过桌面的错误在这里不可能发生。
+   */
+  routeHand(side: Side, goal: Vec2, motor: CharacterMotor): Vec2 {
+    const end = motor.handEnd(side);
+    const want = this.wantsOver(side, goal, motor);
+    if (want === this.handOver[side]) return goal;
+    const box = this.heldBox(side, motor);
+    if (!this.clearOfTable({ ...box, y1: box.y1 + 2 })) {
+      // 路径点取在桌沿上方、肩部前方约 0.6 臂长处：既越过桌沿，又保证手臂舒展可达（不会缩成一团）。
+      // 手里拿着东西时再抬高它垂在手下面的那一截：整件东西都越过桌沿才换层。
+      const shoulder = motor.geometry.shoulders[side];
+      const hang = Math.max(0, box.y1 - end.y);
+      const y = Math.min(LAYOUT.backEdgeY - 9, shoulder.y + 4) - hang;
+      const reach = ARMS[side].length * motor.scale * 0.62;
+      const dx = Math.sqrt(Math.max(0, reach * reach - (y - shoulder.y) ** 2));
+      const forward = Math.sign(goal.x - shoulder.x) || motor.mirror;
+      return { x: shoulder.x + forward * Math.max(dx, 15 * motor.scale), y };
+    }
+    return goal;
+  }
+
+  update(dt: number, motor: CharacterMotor): void {
+    this.time += dt;
+    for (const side of SIDES) {
+      const want = this.wantsOver(side, motor.handTarget(side), motor);
+      if (want === this.handOver[side]) continue;
+      // 只在手连同手里的东西整个高过桌沿（或不在桌子范围内）时切换层级：切换瞬间没有任何重叠，所以不会“跳层”。
+      if (motor.mode !== "ground" || this.clearOfTable(this.heldBox(side, motor))) this.handOver[side] = want;
+    }
+    const facing = motor.channel("facing");
+    // 放在别的道具上的工件：静止位置跟着那个道具（托盘被举起时成品随之起落，略有弹性滞后）。
+    for (const piece of this.pieces) {
+      if (piece.seated && !piece.held) piece.rest = piece.restFor(piece.seated.on.toWorld(piece.seated.at), piece.restAngle);
+    }
+    for (const prop of this.allProps()) {
+      prop.update(dt, prop.holder ? motor.handEnd(prop.holder) : null, facing);
+    }
+    // 手电照到玉料：透光（翡翠行的“打灯看种水”）。
+    const beam = this.beam();
+    for (const piece of this.pieces) {
+      let lit = piece.backlit;
+      if (beam && !lit) {
+        const center = piece.point("center");
+        const d = distance(center, beam.origin);
+        const off = Math.abs(wrapAngle(angleOf(sub(center, beam.origin)) - beam.angle));
+        lit = d < beam.length && off < beam.halfAngle * 1.2;
+      }
+      piece.glowTarget = lit ? 1 : 0;
+    }
+  }
+
+  beam(): Beam | null {
+    const light = this.props.flashlight;
+    if (!light.on) return null;
+    return { origin: light.point("lens"), angle: light.forwardAngle(), length: BEAM_LENGTH, halfAngle: BEAM_HALF_ANGLE };
+  }
+
+  /** 桌子是否被点中（alpha 命中；没有贴图时用包围盒）。 */
+  hitTable(p: Vec2, pad: number): boolean {
+    const sprite = this.sprites?.get(TABLE.sprite) ?? null;
+    const ix = (p.x - TABLE.origin.x) / TABLE.scale;
+    const iy = (p.y - TABLE.origin.y) / TABLE.scale;
+    if (sprite) return spriteHit(sprite, ix, iy, pad / TABLE.scale);
+    return ix > 145 && ix < 1281 && iy > 77 && iy < 669;
+  }
+
+  /** 被点中的道具或工件（收在桌下的不算）。 */
+  hitProp(p: Vec2, pad: number): Prop | null {
+    for (const prop of this.allProps()) {
+      if (prop.stowed || prop.gone) continue;
+      if (prop instanceof JadePiece) {
+        if (prop.hit(p, pad)) return prop;
+        continue;
+      }
+      const local = prop.toImage(p);
+      if (prop.sprite) {
+        if (spriteHit(prop.sprite, local.x, local.y, pad / prop.spec.scale)) return prop;
+      } else if (distance(p, prop.pos) < 6 + pad) {
+        return prop;
+      }
+    }
+    return null;
+  }
+
+  /** 凳面中心的世界坐标：坐下时身体底边中点（root）落在这里。 */
+  stoolSeat(): Vec2 {
+    const s = LAYOUT.stool;
+    return { x: s.at.x + (s.seat.x - s.base.x) * s.scale, y: s.at.y + (s.seat.y - s.base.y) * s.scale };
+  }
+
+  hitStool(p: Vec2, pad: number): boolean {
+    const sprite = this.sprites?.get("stool") ?? null;
+    if (!sprite) return false;
+    const s = LAYOUT.stool;
+    return spriteHit(sprite, (p.x - s.at.x) / s.scale + s.base.x, (p.y - s.at.y) / s.scale + s.base.y, pad / s.scale);
+  }
+
+  hitSign(p: Vec2, pad: number): boolean {
+    const sprite = this.sprites?.get("sign") ?? null;
+    if (!sprite) return false;
+    const s = LAYOUT.sign;
+    return spriteHit(sprite, (p.x - s.at.x) / s.scale + s.base.x, (p.y - s.at.y) / s.scale + s.base.y, pad / s.scale);
+  }
+}
