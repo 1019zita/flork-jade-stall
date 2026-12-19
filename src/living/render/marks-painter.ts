@@ -84,10 +84,10 @@ export class MarksPainter {
       }
     }
 
-    // 汗滴 —— 担心/晕：后脑勺中侧外缘的水滴（与怒筋槽位错开）。
+    // 汗滴 —— 担心/晕：后脑勺下侧外缘的水滴（与太阳穴怒筋槽位上下错开）。
     if (marks.sweat > 0.02) {
       const bob = Math.sin(time * 2.2) * 0.8;
-      const p = headPoint(head, -31, -10 + bob);
+      const p = headPoint(head, -37, bob);
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.scale(marks.sweat * head.scale, marks.sweat * head.scale);
@@ -103,13 +103,13 @@ export class MarksPainter {
       ctx.restore();
     }
 
-    // 怒筋 —— 恼火：四段弧组成的“井”字青筋，跳动。
+    // 怒筋 —— 恼火：太阳穴/后脑上侧外缘的“井”字青筋，跳动并避开头顶气泡。
     if (marks.anger > 0.02) {
       // 经典“💢”：四段背向中心的短弧，围成一个四角星形缺口。
       const pulse = 1 + Math.sin(time * 9) * 0.1;
       const k = marks.anger * pulse;
-      const cx = -22;
-      const cy = -22;
+      const cx = -32;
+      const cy = -11;
       for (let q = 0; q < 4; q += 1) {
         const dir = Math.PI / 4 + (q * Math.PI) / 2;
         const ox = cx + Math.cos(dir) * 4.2 * k;

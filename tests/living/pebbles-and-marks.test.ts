@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { Brain } from "../../src/living/behavior/brain";
-import { distance } from "../../src/living/core/math";
+import { distance, pointInPolygon } from "../../src/living/core/math";
 import { Rng } from "../../src/living/core/random";
 import { landed, type ActorContext } from "../../src/living/motion/action-library";
 import { ActionRunner } from "../../src/living/motion/actions";
+import { EXPRESSIONS } from "../../src/living/motion/expressions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { rainbowFlow } from "../../src/living/motion/spin-recovery";
 import { Compositor, type Frame, type View } from "../../src/living/render/compositor";
@@ -13,6 +14,7 @@ import { VisualSampler } from "../../src/living/render/visual-signature";
 import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
 import { restPose } from "../../src/living/rig/pose";
 import { solveCharacter } from "../../src/living/rig/solve";
+import { DETAIL_BUBBLES, ICON_BUBBLES, placeBubble, WORD_BUBBLES } from "../../src/living/scene/bubble-art";
 import { Effects } from "../../src/living/scene/effects";
 import { FRONT_FLOOR_Y, LAYOUT, StallScene, type ScreenBounds } from "../../src/living/scene/stall-scene";
 import { RecordingCanvas, type OpRecord } from "./support/recording-canvas";
@@ -534,6 +536,61 @@ describe("anger (💢) and sweat (💧) marks never overlap", () => {
       const ab = opBounds(angerOps);
       const disjoint = sb.x1 < ab.x0 - 1 || ab.x1 < sb.x0 - 1 || sb.y1 < ab.y0 - 1 || ab.y1 < sb.y0 - 1;
       expect(disjoint, `facing=${facing} sweat=${JSON.stringify(sb)} anger=${JSON.stringify(ab)}`).toBe(true);
+    }
+  });
+
+  it("places the anger mark beside the head and clear of every speech balloon in both facings", () => {
+    const tiles = [...Object.values(ICON_BUBBLES), ...Object.values(WORD_BUBBLES), ...Object.values(DETAIL_BUBBLES)];
+    for (const facing of [-1, 1] as const) {
+      for (const x of [134, SCREEN.right - 34]) {
+        const pose = { ...restPose({ x, y: LAYOUT.floorY - GROUND_OFFSET }, facing), ...EXPRESSIONS.annoyed.posture };
+        const geo = solveCharacter(pose);
+        for (const time of [0, Math.PI / 18]) {
+          const canvas = new RecordingCanvas();
+          const ctx = canvas.getContext();
+          const painter = new MarksPainter();
+          painter.paint(
+            ctx as unknown as CanvasRenderingContext2D,
+            geo,
+            {
+              question: 0,
+              exclaim: 0,
+              zzz: 0,
+              sweat: 0,
+              anger: 1,
+              sparkle: 0,
+              tears: 0,
+              laugh: 0,
+              talk: 0,
+              blush: 0,
+              music: 0,
+            },
+            time,
+          );
+          const angerOps = ctx.take().ops.filter((o) => o.key.includes("#d23c3c"));
+          expect(angerOps.length).toBe(4);
+          const ab = opBounds(angerOps);
+          for (const op of angerOps) {
+            const coordCount = op.nums.length - (op.key.startsWith("stroke:") ? 2 : 1);
+            for (let i = 0; i + 1 < coordCount; i += 2) {
+              expect(pointInPolygon({ x: op.nums[i], y: op.nums[i + 1] }, geo.contour)).toBe(false);
+            }
+          }
+          if (facing === -1) expect(ab.x0).toBeGreaterThan(geo.head.center.x + 15);
+          else expect(ab.x1).toBeLessThan(geo.head.center.x - 15);
+
+          for (const tile of tiles) {
+            for (const pop of [0.2, 1, 1.22]) {
+              const { x: bx, y: by, w: bw, h: bh } = placeBubble(tile, geo.head.top, pop, SCREEN);
+              const clear = by + bh <= ab.y0 - 2 || bx + bw <= ab.x0 - 2 || ab.x1 <= bx - 2;
+              expect(
+                clear,
+                `facing=${facing} x=${x} time=${time} pop=${pop} anger=${JSON.stringify(ab)} bubble=${JSON.stringify({ bx, by, bw, bh })}`,
+              ).toBe(true);
+            }
+          }
+        }
+      }
     }
   });
 });
