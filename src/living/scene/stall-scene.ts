@@ -194,13 +194,12 @@ export const PROP_SPECS: Record<ToolId, PropSpec> = {
     sprite: "spray",
     scale: 0.062,
     grip: { x: 95, y: 118 },
-    axis: Math.atan2(62 - 118, 18 - 95),
-    home: { x: 205 - (95 - 105) * 0.062, y: 161 + (118 - 300) * 0.062 },
+    // 绿色喷嘴在贴图右上方，出水方向沿水平方向，和握点到喷嘴的连线不同。
+    axis: 0,
+    home: { x: 205 + (95 - 99) * 0.062, y: 161 + (118 - 280) * 0.062 },
     homeAngle: 0,
-    // 贴图壶嘴朝左：镜像后壶嘴朝前，-0.63 让壶身直立。
-    holdAim: -0.63,
-    flipHeld: true,
-    points: { nozzle: { x: 18, y: 62 }, base: { x: 105, y: 300 } },
+    holdAim: 0,
+    points: { nozzle: { x: 178, y: 54 }, base: { x: 99, y: 280 } },
   },
   grinder: {
     id: "grinder",

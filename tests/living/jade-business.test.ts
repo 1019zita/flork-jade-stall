@@ -5,7 +5,7 @@ import { area, splitPolygon, type Polygon } from "../../src/living/jade/geometry
 import { appraise, createStone, interiorAt, readWindow } from "../../src/living/jade/material";
 import type { ActorContext } from "../../src/living/motion/action-library";
 import { ActionRunner, type Script } from "../../src/living/motion/actions";
-import { businessScript, craftStep, cutStone, nextBusinessStep, restock } from "../../src/living/motion/jade-actions";
+import { businessScript, craftStep, cutStone, grindWindow, nextBusinessStep, restock } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
 import { Effects } from "../../src/living/scene/effects";
@@ -134,6 +134,40 @@ function recipeCases(): Array<[RecipeId, ResultId]> {
 }
 
 describe("business actions run headless with the real motor and props", () => {
+  it("sprays from the green tip toward the ground window and the finished bangle", () => {
+    const { scene, ctx, run } = makeShop("deep_oldmine");
+    const bottle = scene.props.spray;
+    const spray = ctx.effects.spray.bind(ctx.effects);
+    let bursts = 0;
+    ctx.effects.spray = (at, dir, count) => {
+      spray(at, dir, count);
+      if (!bottle.held) return; // 磨头和切割机也会溅出水珠。
+      const stone = scene.stone!;
+      const target = scene.work.product?.point("center") ?? stone.toWorld(stone.windows[0]!.at);
+      // 独立核对原图上的绿色喷嘴，防止贴图和出水点一起翻反。
+      expect(at).toEqual(bottle.toWorld({ x: 178, y: 54 }));
+      expect(at.x).toBeGreaterThan(bottle.pos.x);
+      expect(Math.cos(dir)).toBeGreaterThan(0.95);
+      const flight = (target.x - at.x) / (70 * Math.cos(dir));
+      expect(flight).toBeGreaterThan(0);
+      expect(flight).toBeLessThan(0.3);
+      const landingY = at.y + 70 * Math.sin(dir) * flight + 0.5 * 160 * flight ** 2;
+      expect(Math.abs(landingY - target.y)).toBeLessThan(1.6);
+      bursts++;
+    };
+    run("grindWindow", grindWindow(ctx));
+    expect(bursts).toBe(2);
+    run("cutStone", cutStone(ctx));
+    scene.work.recipe = "rcp_bangle_deep_round";
+    for (const stage of RECIPES.rcp_bangle_deep_round.stages) {
+      run("craftStep", craftStep(ctx));
+      if (stage === "wash_clean") break;
+    }
+    expect(bursts).toBe(5);
+    expect(bottle.resting).toBe(true);
+    expect(bottle.angle).toBeCloseTo(0);
+  });
+
   it.each(recipeCases())("%s (from %s): cut, craft every stage, show, restock", { timeout: 20_000 }, (recipe, result) => {
     const shop = makeShop(result);
     const { scene, ctx, run } = shop;

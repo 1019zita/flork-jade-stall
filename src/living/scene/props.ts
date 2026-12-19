@@ -29,8 +29,6 @@ export interface PropSpec {
   points: Partial<Record<"lens" | "center" | "top" | "tip" | "nozzle" | "handle2" | "blade" | "seat" | "base", Vec2>>;
   /** 镜片半径（图像像素）。 */
   lensRadius?: number;
-  /** 贴图本身朝左（喷壶嘴朝左）：始终镜像绘制，拿在面朝右的手里时嘴朝前。 */
-  flipHeld?: boolean;
   /**
    * 外形范围（图像像素的若干点）。没有贴图的程序化道具靠它估计占地；
    * 有贴图的道具缺省用贴图的不透明包围盒。无渲染（测试）时也要能算，所以收在桌下的大件写在这里。
@@ -108,7 +106,6 @@ export class Prop {
     this.rest = { ...spec.home };
     this.restAngle = spec.homeAngle;
     this.stowed = spec.stowed ?? false;
-    if (spec.flipHeld) this.fx = -1;
     this.posDyn = new Dyn2(SPRING.hold, spec.home);
     this.angleDyn = new Dyn1(SPRING.propTurn, spec.homeAngle);
     this.angleGoal = spec.homeAngle;
@@ -244,7 +241,7 @@ export class Prop {
     if (this.holder !== null && hand) {
       this.pos = { ...hand };
       const face = Math.abs(facing) < 0.06 ? 0.06 * Math.sign(facing || 1) : Math.max(-1, Math.min(1, facing));
-      this.fx = this.spec.flipHeld ? -face : face;
+      this.fx = face;
       const mirror = Math.sign(this.fx);
       const target = this.aimAt?.() ?? null;
       // 默认持握角跟着持有者的朝向（世界方向）；前方轴随贴图镜像。

@@ -261,16 +261,10 @@ function* withGrinder(ctx: ActorContext, standX: number, path: (t: number) => Ve
 function* sprayAt(ctx: ActorContext, target: () => Vec2, bursts: number, onWet: () => void): Script {
   const { motor, scene, effects } = ctx;
   const bottle = scene.props.spray;
-  const nozzle = bottle.spec.points.nozzle ?? bottle.grip;
-  const reachLen = Math.hypot(nozzle.x - bottle.grip.x, nozzle.y - bottle.grip.y) * bottle.spec.scale + 8;
-  // 几乎平着喷（略低于目标往上一点，水珠受重力落到目标上）：壶身只倾斜 ~27°，不像在倒水。
-  const a = -0.15;
-  const hold = (): Vec2 => {
-    const t = target();
-    return { x: t.x - Math.cos(a) * reachLen, y: t.y - Math.sin(a) * reachLen };
-  };
-  bottle.aimAt = target;
-  yield* reach(ctx, "R", hold, { spring: SPRING.hold, tolerance: 1.6, timeout: 2.2 });
+  // 喷嘴与目标等高、相距 8 个世界单位。略向上喷，抵消水珠飞行时的下落。
+  bottle.aim = -0.15;
+  const hold = (): Vec2 => sub(sub(target(), { x: 8, y: 0 }), sub(bottle.point("nozzle"), bottle.pos));
+  yield* reach(ctx, "R", hold, { spring: SPRING.hold, tolerance: 0.6, speed: 8, timeout: 2.2 });
   motor.lookAt(target());
   for (let i = 0; i < bursts; i += 1) {
     motor.kick("gripR", 5);
@@ -280,7 +274,7 @@ function* sprayAt(ctx: ActorContext, target: () => Vec2, bursts: number, onWet: 
     onWet();
     yield 0.32;
   }
-  bottle.aimAt = null;
+  bottle.aim = null;
 }
 
 /** 拿喷壶、喷、放回去。 */
