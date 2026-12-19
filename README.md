@@ -11,9 +11,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/1019zita/flork-jade-stall/releases/latest"><b>⬇️ 已发布版本</b></a>
+  <a href="https://github.com/1019zita/flork-jade-stall/releases/tag/v0.2.0"><b>⬇️ 下载 v0.2.0 · Windows / Mac</b></a>
   &nbsp;·&nbsp;
   <a href="https://1019zita.github.io/flork-jade-stall/"><b>🌐 网页里先围观</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://1019zita.github.io/flork-jade-stall/?bubbles"><b>💬 对话框图鉴</b></a>
   &nbsp;·&nbsp;
   <a href="#english">English</a>
 </p>
@@ -50,7 +52,7 @@
 |---|---|
 | 鼠标停在它头上 | 被摸头，眯眼脸红 |
 | 点它一下 | 被戳了。多戳几下，脾气是会上来的 |
-| 按住它拖 | 被拎起来满屏甩；松手就扔出去，落在摊位外面会嘟囔着自己走回来 |
+| 按住它拖，左右甩一甩 | 小石子会掉出来，撞到屏幕边缘还会弹回来。松手把它扔远了，它会嘟囔着自己走回来 |
 | 按住桌子或凳子左右拖 | 整个摊位挪窝，下次打开还在那儿 |
 | Windows 右键托盘图标，Mac 点菜单栏图标，再选「退出 FlorkPet」 | 收摊下班 |
 
@@ -60,6 +62,8 @@
 <summary>🤫 隐藏入口（剧透）</summary>
 
 <br>
+
+**转圈彩蛋**　把 Flork 拎到屏幕底边，等它连续转上 10 秒。掉下来的小石子会越来越多，最后飞出一块巨石，落地时连摊子和桌上的工具都会跟着震。松手后，转晕的老板会扶膝吐一道彩虹，擦擦嘴再歇一会儿。
 
 连点摊位前那块 “browse freely” 小招牌 **5 下**，会弹出 Flork 控制台：
 
@@ -76,17 +80,17 @@
 
 ## 下载安装
 
-直接用成品无需安装 Node.js、pnpm、Rust 或编译工具。公开下载以 [Releases](https://github.com/1019zita/flork-jade-stall/releases/latest) 的附件为准。下面是 **0.2.0 测试版**的文件，选一个即可。旧版 0.1.0 的安装程序在缺少 WebView2 时需要联网。
+从 [v0.2.0 发布页](https://github.com/1019zita/flork-jade-stall/releases/tag/v0.2.0) 或下表选一个文件即可。无需安装 Node.js、pnpm、Rust 或编译工具。
 
-| 平台 | 文件名结尾 | 打开方式 |
+| 平台 | 直接下载 | 打开方式 |
 |---|---|---|
-| Windows 10 / 11 x64 | `_Windows_x64_offline.exe` | **推荐**。双击直接运行。若缺少 WebView2，确认后从内置离线包安装运行时，再自动打开桌宠。FlorkPet 本身免安装。 |
-| Windows 10 / 11 x64 | `_Windows_x64.exe` | 轻量版。有 WebView2 就能直接运行。若缺少，按提示从微软下载自动适配的安装程序，装好再打开桌宠。 |
-| Windows 10 / 11 x64 | `_Windows_x64_offline-setup.exe` | 常规离线安装，适合希望保留快捷方式和卸载入口的用户。 |
-| macOS 13+，Apple 芯片或 Intel | `_macOS_universal.dmg` | 打开磁盘映像，把 FlorkPet 拖进「应用程序」后打开。使用系统自带的 WebKit。 |
-| 同上 | `_macOS_universal.app.zip` | 在 Mac 上解压后打开 FlorkPet.app。与磁盘映像中的 App 相同。 |
+| Windows 10 / 11 x64 | [**离线免安装版 EXE**](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.0/FlorkPet_0.2.0_Windows_x64_offline.exe) | 双击运行。若缺少 WebView2，确认后从内置离线包安装运行时，再自动打开桌宠。 |
+| Windows 10 / 11 x64 | [轻量版 EXE](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.0/FlorkPet_0.2.0_Windows_x64.exe) | 已有 WebView2 时可直接运行。若缺少，按提示从微软下载安装，装好后再打开桌宠。 |
+| Windows 10 / 11 x64 | [离线安装版 EXE](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.0/FlorkPet_0.2.0_Windows_x64_offline-setup.exe) | 常规安装，适合希望保留快捷方式和卸载入口的用户。 |
+| macOS 13+，Apple 芯片或 Intel | [**通用版 DMG**](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.0/FlorkPet_0.2.0_macOS_universal.dmg) | 打开磁盘映像，把 FlorkPet 拖进「应用程序」后打开。使用系统自带的 WebKit。 |
+| macOS 13+，Apple 芯片或 Intel | [通用版 ZIP](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.0/FlorkPet_0.2.0_macOS_universal.app.zip) | 在 Mac 上解压后打开 FlorkPet.app。与磁盘映像中的 App 相同。 |
 
-Windows 测试包未签名。Mac 测试包只有本地签名，未通过 Apple 公证。系统可能会提示无法验证开发者，请先核对来源和校验值。Mac 首次打开受阻时可参考 [Apple 的说明](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)。
+Windows 版未签名。Mac 版只有本地签名，未通过 Apple 公证。系统可能会提示无法验证开发者，请先核对下载来源和发布页上的 SHA-256 校验值。Mac 首次打开受阻时可参考 [Apple 的说明](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)。
 
 不想装？[网页版](https://1019zita.github.io/flork-jade-stall/)可以直接看它营业（网页里没有桌面穿透，就是个网页里的摊子）。
 想直接指挥它，就打开[一进来就带控制台的网页版](https://1019zita.github.io/flork-jade-stall/?dev)：挑结果分支、让它切石、换料、换表情。
@@ -134,6 +138,7 @@ pnpm package:mac
 | `?stone=imperial_round` | 指定这块料（13 种 id 见 [catalog.ts](src/living/jade/catalog.ts)） |
 | `?still` | 让它别自己动，只听你指挥 |
 | `?gallery` | 表情大全 |
+| [`?bubbles`](https://1019zita.github.io/flork-jade-stall/?bubbles) | 29 种对话框图鉴，含手绘气泡、文字和玉料特写 |
 | `?jade` | 13 种料从看石、开窗、切面到成品的对照表 |
 | `?style=pixel` | 像素风 |
 | `?debug` | 显示骨架和命中框 |
@@ -179,7 +184,8 @@ assets/props/ 手绘道具图
 **Flork's Jade Stall** is a tiny desktop pet for Windows and macOS. Flork runs a jade-gambling stall at the bottom of your screen. It restocks rough stones, checks them with a flashlight, grinds a window, cuts them open and carves whatever it finds into bangles, pendants, rings or a jade cabbage. Imperial green makes it cheer. A cracked dud gets a rain cloud.
 
 - See [published builds](https://github.com/1019zita/flork-jade-stall/releases/latest), or [watch it in your browser](https://1019zita.github.io/flork-jade-stall/) ([with the control panel open](https://1019zita.github.io/flork-jade-stall/?dev)).
-- For 0.2.0 test builds, double-click the Windows x64 offline EXE or drag the universal macOS 13+ app from the DMG into Applications. Windows builds are unsigned. Mac test builds are ad-hoc signed and have no Apple notarization.
+- For [v0.2.0](https://github.com/1019zita/flork-jade-stall/releases/tag/v0.2.0), double-click the Windows x64 offline EXE or drag the universal macOS 13+ app from the DMG into Applications. Windows builds are unsigned. Mac builds are ad-hoc signed and have no Apple notarization.
+- Browse [all 29 speech bubbles](https://1019zita.github.io/flork-jade-stall/?bubbles) or hold Flork at the bottom of the screen for ten seconds of spinning to discover a surprise.
 - Hover its head to pet it, click to poke it, drag it to pick it up and fling it across the screen, drag the table to move the stall. Quit from the tray or menu bar icon.
 - Psst: tap the little "browse freely" sign five times for a hidden control panel. Pick any of the 13 outcomes, see every stage and product, and make Flork work through it (or fast-forward ×6).
 - Nothing is pre-drawn: the body is a set of parameters simulated at 120 Hz and drawn on a canvas every frame. Each stone is sampled once, so the flashlight glow, the window, the cut face and the finished piece always agree.
