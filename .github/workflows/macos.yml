@@ -36,7 +36,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: actions/cache@v4
+      - id: rust-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -44,6 +45,14 @@ jobs:
             src-tauri/target
           key: macos-universal-${{ runner.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - run: pnpm package:mac
+      - uses: actions/cache/save@v4
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       - name: Verify both architectures, signature and native startup
         shell: bash
         run: |
@@ -53,7 +62,7 @@ jobs:
           bin="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
           test "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$plist")" = true
           lipo -archs "$bin"
-          lipo -verify_arch arm64 x86_64 "$bin"
+          lipo "$bin" -verify_arch arm64 x86_64
           codesign --verify --deep --strict --verbose=2 "$app"
           otool -L "$bin"
           "$bin" &
