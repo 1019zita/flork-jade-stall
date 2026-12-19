@@ -1,6 +1,6 @@
 [package]
 name = "florkpet"
-version = "0.2.0"
+version = "0.2.1"
 description = "Flork 赌石摊：住在 Windows 和 macOS 桌面上的赌石摊老板桌宠"
 authors = ["1019zita"]
 license = "MIT"

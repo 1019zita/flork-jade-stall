@@ -6,14 +6,13 @@ import { JadePiece } from "../jade/piece";
 import type { CharacterMotor } from "../motion/motor";
 import type { Prop } from "./props";
 import type { SpriteKey } from "./assets";
+import type { BubbleSprite, BubbleText } from "./bubble-art";
 import type { ScreenBounds } from "./stall-scene";
-
-export type BubbleSprite = Extract<SpriteKey, "bubbleGood" | "bubbleOops" | "bubbleWaiting" | "bubbleOpenedGreen" | "bubbleCutting">;
 
 export interface Bubble {
   /** 贴图气泡或手写文字气泡。 */
   sprite: BubbleSprite | null;
-  text: string | null;
+  text: BubbleText | null;
   /** 气泡里放大展示的工件（切面、成品）。 */
   piece: Prop | null;
   pop: Dyn1;
@@ -129,7 +128,7 @@ export class Effects {
 
   constructor(private readonly rng: Rng) {}
 
-  say(content: { sprite?: BubbleSprite; text?: string; piece?: Prop }, seconds: number): void {
+  say(content: { sprite?: BubbleSprite; text?: BubbleText; piece?: Prop }, seconds: number): void {
     const pop = new Dyn1(SPRING.pop, 0);
     this.bubble = { sprite: content.sprite ?? null, text: content.text ?? null, piece: content.piece ?? null, pop, age: 0, life: seconds };
   }

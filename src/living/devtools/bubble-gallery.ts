@@ -1,6 +1,6 @@
 /**
- * 对话框图鉴：排列展示角色头顶弹出的全部气泡（贴图气泡、矢量文字气泡、动态玉料特写气泡）。
- * 地址：`?bubbles`（可选 `&zoom=2`）。
+ * 开发用气泡校对页，逐条走与实际营业相同的绘制流程。
+ * 仅在本地开发模式下打开 `?bubbles`（可选 `&zoom=2`）。
  */
 import { Rng } from "../core/random";
 import type { ResultId } from "../jade/catalog";
@@ -10,51 +10,52 @@ import { CharacterMotor } from "../motion/motor";
 import { Compositor, type Frame, type View } from "../render/compositor";
 import { SpriteStore } from "../render/images";
 import { LIVING_SPRITES } from "../scene/assets";
-import { Effects, type BubbleSprite } from "../scene/effects";
+import { Effects } from "../scene/effects";
+import type { BubbleSprite, BubbleText } from "../scene/bubble-art";
 import { LAYOUT, StallScene } from "../scene/stall-scene";
 
 interface BubbleEntry {
   id: string;
-  group: "A · 手绘贴图" | "B · 矢量文字" | "C · 玉料特写";
+  group: "A · 手绘图标" | "B · 手写台词" | "C · 玉料特写";
   title: string;
   note: string;
-  content: { sprite?: BubbleSprite; text?: string; piece?: "cut" | "product" };
+  content: { sprite?: BubbleSprite; text?: BubbleText; piece?: "cut" | "product" };
 }
 
-const ENTRIES: readonly BubbleEntry[] = [
-  { id: "#01", group: "A · 手绘贴图", title: "bubbleWaiting", note: "等客中", content: { sprite: "bubbleWaiting" } },
-  { id: "#02", group: "A · 手绘贴图", title: "bubbleGood", note: "看好 / 见绿", content: { sprite: "bubbleGood" } },
-  { id: "#03", group: "A · 手绘贴图", title: "bubbleOops", note: "不妙 / 见裂", content: { sprite: "bubbleOops" } },
-  { id: "#04", group: "A · 手绘贴图", title: "bubbleCutting", note: "切石机工作", content: { sprite: "bubbleCutting" } },
-  { id: "#05", group: "A · 手绘贴图", title: "bubbleOpenedGreen", note: "切开大涨", content: { sprite: "bubbleOpenedGreen" } },
-  { id: "#06", group: "B · 矢量文字", title: "♪", note: "摸头结束", content: { text: "♪" } },
-  { id: "#07", group: "B · 矢量文字", title: "hi!", note: "挥手打招呼", content: { text: "hi!" } },
-  { id: "#08", group: "B · 矢量文字", title: "hey!", note: "连戳恼火", content: { text: "hey!" } },
-  { id: "#09", group: "B · 矢量文字", title: "!!!", note: "连戳暴怒", content: { text: "!!!" } },
-  { id: "#10", group: "B · 矢量文字", title: "hmph", note: "重摔生气", content: { text: "hmph" } },
-  { id: "#11", group: "B · 矢量文字", title: "...", note: "跑回摊位", content: { text: "..." } },
-  { id: "#12", group: "B · 矢量文字", title: "hmm…", note: "放大镜 / 看石", content: { text: "hmm…" } },
-  { id: "#13", group: "B · 矢量文字", title: "promising~", note: "看石有戏", content: { text: "promising~" } },
-  { id: "#14", group: "B · 矢量文字", title: "…?", note: "深磨前疑惑", content: { text: "…?" } },
-  { id: "#15", group: "B · 矢量文字", title: "violet~", note: "擦窗见紫", content: { text: "violet~" } },
-  { id: "#16", group: "B · 矢量文字", title: "golden~", note: "擦窗见黄", content: { text: "golden~" } },
-  { id: "#17", group: "B · 矢量文字", title: "glassy!!", note: "擦窗高冰", content: { text: "glassy!!" } },
-  { id: "#18", group: "B · 矢量文字", title: "just mist…", note: "擦窗见雾", content: { text: "just mist…" } },
-  { id: "#19", group: "B · 矢量文字", title: "dry…", note: "擦窗底干", content: { text: "dry…" } },
-  { id: "#20", group: "B · 矢量文字", title: "IMPERIAL!!", note: "切出帝王绿", content: { text: "IMPERIAL!!" } },
-  { id: "#21", group: "B · 矢量文字", title: "nice cut~", note: "高冰飘花片", content: { text: "nice cut~" } },
-  { id: "#22", group: "B · 矢量文字", title: "no luck…", note: "切出废石", content: { text: "no luck…" } },
-  { id: "#23", group: "B · 矢量文字", title: "hmm… nice", note: "白雾温润玉", content: { text: "hmm… nice" } },
-  { id: "#24", group: "B · 矢量文字", title: "WOW!!", note: "春彩 / 棱晶", content: { text: "WOW!!" } },
-  { id: "#25", group: "B · 矢量文字", title: "glass!!", note: "高冰玻璃种", content: { text: "glass!!" } },
-  { id: "#26", group: "B · 矢量文字", title: "violet~!", note: "紫罗兰春料", content: { text: "violet~!" } },
-  { id: "#27", group: "B · 矢量文字", title: "two-tone!!", note: "黄加绿巧色", content: { text: "two-tone!!" } },
-  { id: "#28", group: "B · 矢量文字", title: "…sigh", note: "裂料敲解叹气", content: { text: "…sigh" } },
+export const ENTRIES: readonly BubbleEntry[] = [
+  { id: "#01", group: "A · 手绘图标", title: "bubbleWaiting", note: "等客中", content: { sprite: "bubbleWaiting" } },
+  { id: "#02", group: "A · 手绘图标", title: "bubbleGood", note: "看好 / 见绿", content: { sprite: "bubbleGood" } },
+  { id: "#03", group: "A · 手绘图标", title: "bubbleOops", note: "不妙 / 见裂", content: { sprite: "bubbleOops" } },
+  { id: "#04", group: "A · 手绘图标", title: "bubbleCutting", note: "切石机工作", content: { sprite: "bubbleCutting" } },
+  { id: "#05", group: "A · 手绘图标", title: "bubbleOpenedGreen", note: "切开大涨", content: { sprite: "bubbleOpenedGreen" } },
+  { id: "#06", group: "B · 手写台词", title: "♪", note: "摸头结束", content: { text: "♪" } },
+  { id: "#07", group: "B · 手写台词", title: "hi!", note: "挥手打招呼", content: { text: "hi!" } },
+  { id: "#08", group: "B · 手写台词", title: "hey!", note: "连戳恼火", content: { text: "hey!" } },
+  { id: "#09", group: "B · 手写台词", title: "!!!", note: "连戳暴怒", content: { text: "!!!" } },
+  { id: "#10", group: "B · 手写台词", title: "hmph", note: "重摔生气", content: { text: "hmph" } },
+  { id: "#11", group: "B · 手写台词", title: "...", note: "跑回摊位", content: { text: "..." } },
+  { id: "#12", group: "B · 手写台词", title: "hmm…", note: "放大镜 / 看石", content: { text: "hmm…" } },
+  { id: "#13", group: "B · 手写台词", title: "promising~", note: "看石有戏", content: { text: "promising~" } },
+  { id: "#14", group: "B · 手写台词", title: "…?", note: "深磨前疑惑", content: { text: "…?" } },
+  { id: "#15", group: "B · 手写台词", title: "violet~", note: "擦窗见紫", content: { text: "violet~" } },
+  { id: "#16", group: "B · 手写台词", title: "golden~", note: "擦窗见黄", content: { text: "golden~" } },
+  { id: "#17", group: "B · 手写台词", title: "glassy!!", note: "擦窗高冰", content: { text: "glassy!!" } },
+  { id: "#18", group: "B · 手写台词", title: "just mist…", note: "擦窗见雾", content: { text: "just mist…" } },
+  { id: "#19", group: "B · 手写台词", title: "dry…", note: "擦窗底干", content: { text: "dry…" } },
+  { id: "#20", group: "B · 手写台词", title: "IMPERIAL!!", note: "切出帝王绿", content: { text: "IMPERIAL!!" } },
+  { id: "#21", group: "B · 手写台词", title: "nice cut~", note: "高冰飘花片", content: { text: "nice cut~" } },
+  { id: "#22", group: "B · 手写台词", title: "no luck…", note: "切出废石", content: { text: "no luck…" } },
+  { id: "#23", group: "B · 手写台词", title: "hmm… nice", note: "白雾温润玉", content: { text: "hmm… nice" } },
+  { id: "#24", group: "B · 手写台词", title: "WOW!!", note: "春彩 / 棱晶", content: { text: "WOW!!" } },
+  { id: "#25", group: "B · 手写台词", title: "glass!!", note: "高冰玻璃种", content: { text: "glass!!" } },
+  { id: "#26", group: "B · 手写台词", title: "violet~!", note: "紫罗兰春料", content: { text: "violet~!" } },
+  { id: "#27", group: "B · 手写台词", title: "two-tone!!", note: "黄加绿巧色", content: { text: "two-tone!!" } },
+  { id: "#28", group: "B · 手写台词", title: "…sigh", note: "裂料敲解叹气", content: { text: "…sigh" } },
   { id: "#29a", group: "C · 玉料特写", title: "切面放大特写", note: "revealCut", content: { piece: "cut" } },
   { id: "#29b", group: "C · 玉料特写", title: "成品放大特写", note: "showcase", content: { piece: "product" } },
 ];
 
-function makeSamplePiece(kind: "cut" | "product", id: ResultId = "imperial_round"): JadePiece {
+export function makeSamplePiece(kind: "cut" | "product", id: ResultId = "imperial_round"): JadePiece {
   const stone = createStone(20261213, id);
   const whole = JadePiece.raw(stone, { x: 0, y: 0 });
   const [main] = whole.split({ x: 0.6, y: -stone.shape.height / 2 }, { x: -1, y: 0.06 });

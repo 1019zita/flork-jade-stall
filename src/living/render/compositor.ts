@@ -4,6 +4,7 @@ import { JadePiece } from "../jade/piece";
 import type { CharacterMotor } from "../motion/motor";
 import { SIDES, type Side } from "../rig/flork-model";
 import type { Effects, Pebble } from "../scene/effects";
+import { DETAIL_BUBBLES, ICON_BUBBLES, placeBubble, WORD_BUBBLES } from "../scene/bubble-art";
 import type { Box, Prop } from "../scene/props";
 import { FRONT_FLOOR_Y, LAYOUT, STALL_SPAN, TABLE, type ScreenBounds, type StallScene } from "../scene/stall-scene";
 import { CharacterPainter } from "./character-painter";
@@ -33,7 +34,6 @@ export interface Frame {
 }
 
 const LENS_ZOOM = 1.75;
-const BUBBLE_FONT = '"Segoe Print", "Comic Sans MS", "Bradley Hand", cursive';
 
 /** 碰撞沿用外接圆，贴边时按旋转、压扁和淡出后的真实轮廓补齐间隙。 */
 function boulderCenter(p: Pebble, screen: ScreenBounds | null, sx: number, sy: number): Vec2 {
@@ -334,7 +334,9 @@ export class Compositor {
     add(fx0 - 26, fy0 - 30, fx1 + 26, fy1 + 6);
     // 头顶右上方的气泡：没有气泡也预留着，免得每冒一个气泡画布就要重新分配一次。
     const top = geo.head.top;
-    add(top.x - 8, top.y - 64, top.x + 70, top.y + 6);
+    // 气泡靠右时往左移，举石时上移，还要留出弹簧过冲的空间。
+    const ceiling = scene.stone?.held ? Math.min(top.y, scene.stone.worldBox().y0) : top.y;
+    add(Math.min(top.x - 8, (scene.screen?.right ?? Infinity) - 68), ceiling - 64, top.x + 76, top.y + 6);
     // 影子。
     const floorY = scene.floorAt(motor.root.x);
     add(motor.root.x - 26, floorY - 4, motor.root.x + 26, floorY + 5);
@@ -624,85 +626,34 @@ export class Compositor {
 
   private drawBubble(ctx: CanvasRenderingContext2D, frame: Frame): void {
     const bubble = frame.effects.bubble;
-    if (!bubble) return;
-    const pop = Math.max(0, bubble.pop.y);
-    if (pop < 0.02) return;
-    const head = frame.motor.geometry.head.top;
-    const tip = { x: head.x + 12, y: head.y - 4 };
-    if (bubble.piece) {
-      this.drawPieceBubble(ctx, bubble.piece, tip, pop, frame.time);
-      return;
-    }
-    if (bubble.sprite) {
-      const sprite = this.sprites.get(bubble.sprite);
-      if (!sprite) return;
-      // 贴图气泡的尾巴在左下角：把尾尖对准头顶右上方，从尾尖处弹出。
-      const anchor = { x: sprite.width * 0.22, y: sprite.height * 0.92 };
-      drawSprite(ctx, sprite, tip, anchor, 0.12 * pop);
-      return;
-    }
-    if (!bubble.text) return;
-    ctx.save();
-    ctx.translate(tip.x, tip.y);
-    ctx.scale(pop, pop);
-    ctx.font = `9px ${BUBBLE_FONT}`;
-    const w = Math.max(18, ctx.measureText(bubble.text).width + 10);
-    const h = 15;
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = "#17171a";
-    ctx.fillStyle = "#fffdf6";
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(4, -6);
-    ctx.lineTo(10, -6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.roundRect(-2, -6 - h, w, h, 7);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#fffdf6";
-    ctx.fillRect(3, -7.4, 7.5, 2.2);
-    ctx.fillStyle = "#17171a";
-    ctx.textBaseline = "middle";
-    ctx.fillText(bubble.text, 3, -6 - h / 2 + 0.5);
-    ctx.restore();
-  }
+    if (!bubble || bubble.pop.y < 0.02) return;
+    const atlas = this.sprites.get("bubbleAtlas");
+    if (!atlas) return;
+    const piece = bubble.piece instanceof JadePiece ? bubble.piece : null;
+    const tile = piece
+      ? DETAIL_BUBBLES[piece.form === "product" ? "product" : "cut"]
+      : bubble.sprite ? ICON_BUBBLES[bubble.sprite] : bubble.text ? WORD_BUBBLES[bubble.text] : null;
+    if (!tile) return;
 
-  /** 展示气泡：把切面或成品放大三倍画在气泡里（“你看这块！”）。 */
-  private drawPieceBubble(ctx: CanvasRenderingContext2D, piece: Prop, tip: Vec2, pop: number, time: number): void {
-    if (!(piece instanceof JadePiece)) return;
-    const R = 17;
-    const c = { x: tip.x + R + 2, y: tip.y - R - 4 };
+    const { stone, screen } = frame.scene;
+    const { x, y, w, h } = placeBubble(tile, frame.motor.geometry.head.top, bubble.pop.y, screen, stone?.held ? stone.worldBox() : undefined);
+    ctx.drawImage(atlas.image, tile.x, tile.y, tile.w, tile.h, x, y, w, h);
+    if (!piece) return;
+
+    // 两个特写格只有手绘外框，里面重画正在展示的那件玉料。留出黑色轮廓和左下尾尖。
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.47;
     ctx.save();
-    ctx.translate(tip.x, tip.y);
-    ctx.scale(pop, pop);
-    ctx.translate(-tip.x, -tip.y);
-    ctx.lineWidth = 1.1;
-    ctx.strokeStyle = this.painter.style.ink;
-    ctx.fillStyle = "#fffdf6";
     ctx.beginPath();
-    ctx.moveTo(tip.x, tip.y);
-    ctx.lineTo(tip.x + 9, tip.y - 9);
-    ctx.lineTo(tip.x + 3, tip.y - 12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y, R, R * 0.86, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y, R - 0.8, R * 0.86 - 0.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, w * 0.425, h * 0.375, 0, 0, Math.PI * 2);
     ctx.clip();
-    // 以工件中心为原点放大重画（不改工件本身的状态）。
     const center = piece.face && piece.turn.y > 0.5 ? piece.toWorld(piece.face.mid) : piece.point("center");
-    const k = Math.min(2.6, (R * 1.35) / Math.max(8, piece.form === "product" ? piece.size.w : piece.size.w * 1.4));
-    ctx.translate(c.x, c.y);
+    const size = piece.size;
+    const k = Math.min(2.6 * bubble.pop.y, w * 0.66 / Math.max(8, size.w), h * 0.66 / Math.max(8, size.h));
+    ctx.translate(cx, cy);
     ctx.scale(k, k);
     ctx.translate(-center.x, -center.y);
-    this.jade.draw(ctx, piece, time);
+    this.jade.draw(ctx, piece, frame.time);
     ctx.restore();
   }
 

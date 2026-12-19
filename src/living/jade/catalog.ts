@@ -8,6 +8,7 @@
  * `icy_slice` 按名称语义（高冰飘花薄片）实现。
  */
 import type { MarkId, ExpressionId } from "../motion/expressions";
+import type { BubbleSprite, BubbleText } from "../scene/bubble-art";
 
 export type RGB = readonly [number, number, number];
 export type Span = readonly [number, number];
@@ -33,10 +34,9 @@ export type ResultId =
   | "violet_spring"
   | "two_tone";
 
-export type BubbleSpriteKey = "bubbleGood" | "bubbleOops" | "bubbleWaiting" | "bubbleOpenedGreen" | "bubbleCutting";
 export interface BubbleContent {
-  sprite?: BubbleSpriteKey;
-  text?: string;
+  sprite?: BubbleSprite;
+  text?: BubbleText;
 }
 
 export interface SkinSpec {
