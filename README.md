@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/1019zita/flork-jade-stall/releases/latest"><b>⬇️ 下载 Windows 版</b></a>
+  <a href="https://github.com/1019zita/flork-jade-stall/releases/latest"><b>⬇️ 已发布版本</b></a>
   &nbsp;·&nbsp;
   <a href="https://1019zita.github.io/flork-jade-stall/"><b>🌐 网页里先围观</b></a>
   &nbsp;·&nbsp;
@@ -52,7 +52,7 @@
 | 点它一下 | 被戳了。多戳几下，脾气是会上来的 |
 | 按住它拖 | 被拎起来满屏甩；松手就扔出去，落在摊位外面会嘟囔着自己走回来 |
 | 按住桌子或凳子左右拖 | 整个摊位挪窝，下次打开还在那儿 |
-| 右键托盘图标 →「退出 FlorkPet」 | 收摊下班 |
+| Windows 右键托盘图标，Mac 点菜单栏图标，再选「退出 FlorkPet」 | 收摊下班 |
 
 鼠标不在它身上时，整个窗口对鼠标是透明的：点击直接穿到下面的桌面和窗口，不耽误干活。
 
@@ -76,11 +76,17 @@
 
 ## 下载安装
 
-1. 到 [Releases](https://github.com/1019zita/flork-jade-stall/releases/latest) 下载 `FlorkPet_0.1.0_x64-setup.exe`。
-2. 双击安装。装在当前用户下，不用管理员权限。
-3. 没买代码签名证书，Windows 可能会弹「Windows 已保护你的电脑」：点「更多信息 → 仍要运行」。
+直接用成品无需安装 Node.js、pnpm、Rust 或编译工具。公开下载以 [Releases](https://github.com/1019zita/flork-jade-stall/releases/latest) 的附件为准。下面是 **0.2.0 测试版**的文件，选一个即可。旧版 0.1.0 的安装程序在缺少 WebView2 时需要联网。
 
-需要 Windows 10 或 11。画面靠系统的 WebView2 渲染：Windows 11 自带；Windows 10 如果没有，安装程序会自动下载。
+| 平台 | 文件名结尾 | 打开方式 |
+|---|---|---|
+| Windows 10 / 11 x64 | `_Windows_x64_offline.exe` | **推荐**。双击直接运行。若缺少 WebView2，确认后从内置离线包安装运行时，再自动打开桌宠。FlorkPet 本身免安装。 |
+| Windows 10 / 11 x64 | `_Windows_x64.exe` | 轻量版。有 WebView2 就能直接运行。若缺少，按提示从微软下载自动适配的安装程序，装好再打开桌宠。 |
+| Windows 10 / 11 x64 | `_Windows_x64_offline-setup.exe` | 常规离线安装，适合希望保留快捷方式和卸载入口的用户。 |
+| macOS 13+，Apple 芯片或 Intel | `_macOS_universal.dmg` | 打开磁盘映像，把 FlorkPet 拖进「应用程序」后打开。使用系统自带的 WebKit。 |
+| 同上 | `_macOS_universal.app.zip` | 在 Mac 上解压后打开 FlorkPet.app。与磁盘映像中的 App 相同。 |
+
+Windows 测试包未签名。Mac 测试包只有本地签名，未通过 Apple 公证。系统可能会提示无法验证开发者，请先核对来源和校验值。Mac 首次打开受阻时可参考 [Apple 的说明](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)。
 
 不想装？[网页版](https://1019zita.github.io/flork-jade-stall/)可以直接看它营业（网页里没有桌面穿透，就是个网页里的摊子）。
 想直接指挥它，就打开[一进来就带控制台的网页版](https://1019zita.github.io/flork-jade-stall/?dev)：挑结果分支、让它切石、换料、换表情。
@@ -97,15 +103,28 @@
 
 ## 从源码跑起来
 
-需要 [Node.js](https://nodejs.org/) 22+、[pnpm](https://pnpm.io/)、[Rust](https://www.rust-lang.org/tools/install)（Windows 上用 MSVC 工具链），以及 Windows 10/11。
+开发时建议使用 Node.js 24、项目指定的 pnpm 和稳定版 Rust。Windows 用 MSVC 工具链，Mac 用 Xcode 命令行工具。
 
 ```bash
 pnpm install
 pnpm tauri dev      # 桌面版：全屏透明窗口
 pnpm dev            # 只开网页版：http://localhost:1420
 pnpm test           # 跑测试
-pnpm tauri build    # 打安装包，产物在 src-tauri/target/release/bundle/nsis/
+pnpm package:windows   # Windows x64，生成轻量 EXE 和内置 WebView2 的 NSIS 安装包
+./scripts/pack-windows-offline.ps1   # 在 Windows PowerShell 中执行，另生成单文件离线免安装版
 ```
+
+Windows 打包脚本会把三个 EXE 和 SHA-256 校验值放到 `packages.local/版本号/`。构建时需要联网获取微软离线安装程序，单文件打包脚本会检查其签名。用户运行离线版无需联网。
+
+在 Mac 上构建通用版可运行以下命令。
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+pnpm install --frozen-lockfile
+pnpm package:mac
+```
+
+产物为 `src-tauri/target/universal-apple-darwin/release/bundle/macos/FlorkPet.app`。[Mac 构建工作流](.github/workflows/macos.yml) 还会检查两种架构、签名和启动，打包 DMG、App ZIP 和 SHA-256 校验值。工作流只上传构建产物，不创建 Release。
 
 开发模式下控制台一开始就是打开的。网页版还有几个彩蛋参数：
 
@@ -157,12 +176,13 @@ assets/props/ 手绘道具图
 
 ## English
 
-**Flork's Jade Stall** is a tiny desktop pet for Windows. Flork runs a jade-gambling stall on top of your taskbar: it restocks rough stones, checks them with a flashlight, grinds a window, cuts them open and carves whatever it finds into bangles, pendants, rings or a jade cabbage. Imperial green makes it cheer; a cracked dud gets a rain cloud.
+**Flork's Jade Stall** is a tiny desktop pet for Windows and macOS. Flork runs a jade-gambling stall at the bottom of your screen. It restocks rough stones, checks them with a flashlight, grinds a window, cuts them open and carves whatever it finds into bangles, pendants, rings or a jade cabbage. Imperial green makes it cheer. A cracked dud gets a rain cloud.
 
-- Get the installer from [Releases](https://github.com/1019zita/flork-jade-stall/releases/latest), or [watch it in your browser](https://1019zita.github.io/flork-jade-stall/) ([with the control panel open](https://1019zita.github.io/flork-jade-stall/?dev)).
-- Hover its head to pet it, click to poke it, drag it to pick it up and fling it across the screen, drag the table to move the stall. Quit from the tray icon.
+- See [published builds](https://github.com/1019zita/flork-jade-stall/releases/latest), or [watch it in your browser](https://1019zita.github.io/flork-jade-stall/) ([with the control panel open](https://1019zita.github.io/flork-jade-stall/?dev)).
+- For 0.2.0 test builds, double-click the Windows x64 offline EXE or drag the universal macOS 13+ app from the DMG into Applications. Windows builds are unsigned. Mac test builds are ad-hoc signed and have no Apple notarization.
+- Hover its head to pet it, click to poke it, drag it to pick it up and fling it across the screen, drag the table to move the stall. Quit from the tray or menu bar icon.
 - Psst: tap the little "browse freely" sign five times for a hidden control panel. Pick any of the 13 outcomes, see every stage and product, and make Flork work through it (or fast-forward ×6).
 - Nothing is pre-drawn: the body is a set of parameters simulated at 120 Hz and drawn on a canvas every frame. Each stone is sampled once, so the flashlight glow, the window, the cut face and the finished piece always agree.
-- Build from source: `pnpm install && pnpm tauri dev` (Node 22+, pnpm, Rust).
+- Developers can run `pnpm install && pnpm tauri dev` with Node 24, pnpm and Rust.
 
 Code is MIT; the hand-drawn props in `assets/props/` are CC BY-NC 4.0.

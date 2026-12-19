@@ -36,14 +36,15 @@
 
 - **窗口**：透明、无边框、置顶、不在任务栏显示。
   - 启动时和之后定期调用后端的 `fit_to_work_area`，铺满所在显示器的工作区。
-  - 不盖住任务栏：任务栏上沿就是 Flork 的地面。
+  - Windows 避开任务栏，macOS 按当前显示器的可用工作区避开菜单栏和 Dock。
 - **穿透**：整个窗口在“鼠标可以穿过去”和“可以点”之间切换（`setIgnoreCursorEvents`）。
-  - 穿透时页面收不到任何鼠标事件，所以由 Rust 后端每 8 ms 用 `GetCursorPos` 轮询光标位置，另有 500 ms 心跳，通过 `cursor-moved` 事件推给前端。
+  - 穿透时页面收不到鼠标事件，Rust 后端每隔 8 ms 采样，通过 `cursor-moved` 推送位置，静止时每 500 ms 重发一次。窗口创建后先开启穿透，等前端完成加载和命中判定。
+  - Windows 使用 `GetCursorPos` 和 `ScreenToClient`。macOS 在 AppKit 主线程读取 `mouseLocationOutsideOfEventStream`，将窗口左下角为原点的点坐标翻转，并乘以窗口自己的 `backingScaleFactor`。两个平台都发送左上角为原点的客户区物理像素，前端再除以 `devicePixelRatio`。
   - 前端判断光标是否落在 Flork、桌子或凳子上，再决定穿不穿透（`src/shell/window/passthrough-controller.ts`）。切换带滞回和最小间隔，不会来回抖。
 - **画布只铺在有内容的地方**（`render/follow-canvas.ts`）：内容溢出时朝那一侧长大；面积长期过大、并且 Flork 站在地上时才收缩。
 - **不会卡死**：
   - 拖拽在 `pointerup`、`pointercancel`、`lostpointercapture` 时都会结束，全屏窗口不会卡在“挡住整个桌面”的状态。
-  - 无边框窗口的退出入口是托盘菜单。
+  - Windows 通过托盘菜单退出，macOS 通过菜单栏图标退出。
 
 ## 4. 省电：只在看得出变化时重画
 
