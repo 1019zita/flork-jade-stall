@@ -15,8 +15,6 @@
   &nbsp;·&nbsp;
   <a href="https://1019zita.github.io/flork-jade-stall/"><b>🌐 网页里先围观</b></a>
   &nbsp;·&nbsp;
-  <a href="https://1019zita.github.io/flork-jade-stall/?bubbles"><b>💬 对话框图鉴</b></a>
-  &nbsp;·&nbsp;
   <a href="#english">English</a>
 </p>
 
@@ -138,7 +136,6 @@ pnpm package:mac
 | `?stone=imperial_round` | 指定这块料（13 种 id 见 [catalog.ts](src/living/jade/catalog.ts)） |
 | `?still` | 让它别自己动，只听你指挥 |
 | `?gallery` | 表情大全 |
-| [`?bubbles`](https://1019zita.github.io/flork-jade-stall/?bubbles) | 29 种对话框图鉴，含手绘气泡、文字和玉料特写 |
 | `?jade` | 13 种料从看石、开窗、切面到成品的对照表 |
 | `?style=pixel` | 像素风 |
 | `?debug` | 显示骨架和命中框 |
@@ -185,7 +182,7 @@ assets/props/ 手绘道具图
 
 - See [published builds](https://github.com/1019zita/flork-jade-stall/releases/latest), or [watch it in your browser](https://1019zita.github.io/flork-jade-stall/) ([with the control panel open](https://1019zita.github.io/flork-jade-stall/?dev)).
 - For [v0.2.0](https://github.com/1019zita/flork-jade-stall/releases/tag/v0.2.0), double-click the Windows x64 offline EXE or drag the universal macOS 13+ app from the DMG into Applications. Windows builds are unsigned. Mac builds are ad-hoc signed and have no Apple notarization.
-- Browse [all 29 speech bubbles](https://1019zita.github.io/flork-jade-stall/?bubbles) or hold Flork at the bottom of the screen for ten seconds of spinning to discover a surprise.
+- Hold Flork at the bottom of the screen for ten seconds of spinning to discover a surprise.
 - Hover its head to pet it, click to poke it, drag it to pick it up and fling it across the screen, drag the table to move the stall. Quit from the tray or menu bar icon.
 - Psst: tap the little "browse freely" sign five times for a hidden control panel. Pick any of the 13 outcomes, see every stage and product, and make Flork work through it (or fast-forward ×6).
 - Nothing is pre-drawn: the body is a set of parameters simulated at 120 Hz and drawn on a canvas every frame. Each stone is sampled once, so the flashlight glow, the window, the cut face and the finished piece always agree.

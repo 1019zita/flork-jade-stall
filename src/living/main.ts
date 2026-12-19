@@ -1,4 +1,3 @@
-import { mountBubbleGallery } from "./devtools/bubble-gallery";
 import { mountExpressionGallery } from "./devtools/expression-gallery";
 import { mountJadeGallery } from "./devtools/jade-gallery";
 
@@ -15,10 +14,12 @@ window.addEventListener("DOMContentLoaded", () => {
   const host = document.querySelector<HTMLElement>("#living-host");
   if (!host) return;
   const params = new URLSearchParams(location.search);
-  if (params.has("bubbles")) {
+  if (import.meta.env.DEV && params.has("bubbles")) {
     document.body.classList.add("gallery");
     host.style.position = "static";
-    void mountBubbleGallery(host);
+    void import("./devtools/bubble-gallery")
+      .then(({ mountBubbleGallery }) => mountBubbleGallery(host))
+      .catch(showFatal);
     return;
   }
   if (params.has("jade")) {
