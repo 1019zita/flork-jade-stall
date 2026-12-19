@@ -1,0 +1,87 @@
+name: macOS desktop build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/desktop-offline-macos]
+    paths:
+      - '.github/workflows/macos.yml'
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'assets/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'vite.config.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  universal:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: macos-universal-${{ runner.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - run: pnpm package:mac
+      - name: Verify both architectures, signature and native startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/FlorkPet.app
+          plist="$app/Contents/Info.plist"
+          bin="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$plist")" = true
+          lipo -archs "$bin"
+          lipo -verify_arch arm64 x86_64 "$bin"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          otool -L "$bin"
+          "$bin" &
+          pid=$!
+          sleep 8
+          kill -0 "$pid"
+          kill "$pid"
+          wait "$pid" || true
+      - name: Package and check the app users will download
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="FlorkPet_$(node -p 'require("./package.json").version')_macOS_universal"
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/FlorkPet.app
+          mkdir -p out disk
+          ditto "$app" disk/FlorkPet.app
+          ln -s /Applications disk/Applications
+          hdiutil create -volname FlorkPet -srcfolder disk -format UDZO "out/$name.dmg"
+          hdiutil verify "out/$name.dmg"
+          ditto -c -k --keepParent "$app" "out/$name.app.zip"
+          ditto -x -k "out/$name.app.zip" "$RUNNER_TEMP/verify-app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/verify-app/FlorkPet.app"
+          cd out
+          shasum -a 256 *.zip *.dmg | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlorkPet-macOS-universal
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

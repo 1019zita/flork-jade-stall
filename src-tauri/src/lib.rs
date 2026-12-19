@@ -15,7 +15,7 @@ const CURSOR_POLL_INTERVAL: Duration = Duration::from_millis(8);
 const CURSOR_HEARTBEAT: Duration = Duration::from_millis(500);
 
 /// 相对窗口客户区左上角的物理像素位置。
-#[derive(Clone, Copy, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 struct CursorPosition {
     x: i32,
     y: i32,
@@ -28,7 +28,10 @@ struct CursorPosition {
 /// 返回是否改动了窗口。
 #[tauri::command]
 fn fit_to_work_area(window: tauri::WebviewWindow) -> Result<bool, String> {
-    let monitor = match window.current_monitor().map_err(|error| error.to_string())? {
+    let monitor = match window
+        .current_monitor()
+        .map_err(|error| error.to_string())?
+    {
         Some(monitor) => monitor,
         None => window
             .primary_monitor()
@@ -61,7 +64,7 @@ fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::new()
         .tooltip("FlorkPet")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| {
             if event.id() == TRAY_EXIT_ID {
                 app.exit(0);
@@ -78,28 +81,31 @@ fn install_tray(app: &AppHandle) -> tauri::Result<()> {
 
 /// 轮询全局光标位置并在变化时推送给前端。前端用该数据做命中判定，
 /// 因为窗口处于穿透态时 WebView 收不到 `pointermove`。
+#[cfg(any(windows, target_os = "macos"))]
+fn poll_cursor(app: &AppHandle, mut read: impl FnMut() -> Option<CursorPosition>) {
+    let mut last = None;
+    let mut last_emit = Instant::now();
+    loop {
+        if let Some(position) = read() {
+            let now = Instant::now();
+            if last != Some(position) || now.duration_since(last_emit) >= CURSOR_HEARTBEAT {
+                last = Some(position);
+                last_emit = now;
+                let _ = app.emit_to(MAIN_WINDOW, CURSOR_EVENT, position);
+            }
+        }
+        std::thread::sleep(CURSOR_POLL_INTERVAL);
+    }
+}
+
 #[cfg(windows)]
 fn start_cursor_feed(app: AppHandle) {
     std::thread::spawn(move || {
-        let Some(hwnd) = app
+        if let Some(hwnd) = app
             .get_webview_window(MAIN_WINDOW)
             .and_then(|window| window.hwnd().ok())
-        else {
-            return;
-        };
-
-        let mut last: Option<CursorPosition> = None;
-        let mut last_emit = Instant::now();
-        loop {
-            if let Some(position) = client_cursor_position(hwnd) {
-                let now = Instant::now();
-                if last != Some(position) || now.duration_since(last_emit) >= CURSOR_HEARTBEAT {
-                    last = Some(position);
-                    last_emit = now;
-                    let _ = app.emit_to(MAIN_WINDOW, CURSOR_EVENT, position);
-                }
-            }
-            std::thread::sleep(CURSOR_POLL_INTERVAL);
+        {
+            poll_cursor(&app, || client_cursor_position(hwnd));
         }
     });
 }
@@ -123,7 +129,48 @@ fn client_cursor_position(hwnd: windows::Win32::Foundation::HWND) -> Option<Curs
     })
 }
 
-#[cfg(not(windows))]
+/// AppKit 使用左下角为原点的窗口坐标（点）。前端与 Windows 共用左上角物理像素协议。
+#[cfg(any(target_os = "macos", test))]
+fn appkit_cursor(x: f64, y: f64, height: f64, scale: f64) -> CursorPosition {
+    CursorPosition {
+        x: (x * scale).round() as i32,
+        y: ((height - y) * scale).round() as i32,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn start_cursor_feed(app: AppHandle) {
+    use objc2_app_kit::NSWindow;
+    use std::sync::mpsc::sync_channel;
+
+    std::thread::spawn(move || {
+        // 等一帧采样返回再派下一帧，避免主线程忙时积压事件。
+        let (tx, rx) = sync_channel(1);
+        poll_cursor(&app, || {
+            let window = app.get_webview_window(MAIN_WINDOW)?;
+            let reply = tx.clone();
+            app.run_on_main_thread(move || {
+                let result = window.ns_window().ok().and_then(|ptr| {
+                    // SAFETY: Tauri 持有此 NSWindow，只在本次主线程回调内借用。
+                    let native = unsafe { ptr.cast::<NSWindow>().as_ref() }?;
+                    // 直接读窗口内的相对坐标，不混用主显示器和当前显示器的缩放。
+                    let point = native.mouseLocationOutsideOfEventStream();
+                    Some(appkit_cursor(
+                        point.x,
+                        point.y,
+                        native.frame().size.height,
+                        native.backingScaleFactor(),
+                    ))
+                });
+                let _ = reply.send(result);
+            })
+            .ok()?;
+            rx.recv().ok().flatten()
+        });
+    });
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn start_cursor_feed(_app: AppHandle) {}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -138,10 +185,34 @@ pub fn run() {
         }))
         .invoke_handler(tauri::generate_handler![fit_to_work_area])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                window.set_ignore_cursor_events(true)?;
+            }
             install_tray(app.handle())?;
             start_cursor_feed(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running FlorkPet");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appkit_coordinates_keep_the_same_css_hit_point_at_both_scales() {
+        for factor in [1, 2] {
+            let pos = appkit_cursor(135.0, 31.0, 900.0, factor as f64);
+            assert_eq!((pos.x, pos.y), (135 * factor, 869 * factor));
+        }
+    }
+
+    #[test]
+    fn outside_cursor_is_not_clamped_into_a_hit_area() {
+        let pos = appkit_cursor(-2.5, 810.5, 800.0, 2.0);
+        assert_eq!((pos.x, pos.y), (-5, -21));
+    }
 }

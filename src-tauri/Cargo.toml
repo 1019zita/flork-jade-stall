@@ -1,7 +1,7 @@
 [package]
 name = "florkpet"
-version = "0.1.0"
-description = "Flork 赌石摊：住在 Windows 桌面上的赌石摊老板桌宠"
+version = "0.2.0"
+description = "Flork 赌石摊：住在 Windows 和 macOS 桌面上的赌石摊老板桌宠"
 authors = ["1019zita"]
 license = "MIT"
 repository = "https://github.com/1019zita/flork-jade-stall"
@@ -29,9 +29,12 @@ tauri-plugin-single-instance = "2"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
