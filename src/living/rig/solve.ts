@@ -1,4 +1,4 @@
-import { emptyBounds, extendBounds, pointInPolygon, type Bounds, type Vec2 } from "../core/math";
+import { clamp01, emptyBounds, extendBounds, mix, pointInPolygon, type Bounds, type Vec2 } from "../core/math";
 import { BodyDeformer, buildBodyContour } from "./body";
 import { ARMS, BODY_HEIGHT, EYES, LEGS, SIDES, type Side } from "./flork-model";
 import { footStroke, handProngs, solveHose, type Segment } from "./limbs";
@@ -29,6 +29,10 @@ export interface HeadFrame {
   top: Vec2;
   /** 嘴前端（下唇，世界）。 */
   mouth: Vec2;
+  /** 形变后的上唇，与下唇一起确定嘴的实际开口。 */
+  upperLip: Vec2;
+  lipStart: number;
+  lipEnd: number;
   /** 吻部前端（世界）。 */
   snout: Vec2;
   /** 头部局部 → 世界：x 轴方向角。 */
@@ -61,6 +65,7 @@ const EYE_LINE_HALF = 2.3;
 const HEAD_CENTER_REST: Vec2 = { x: 10, y: -58 };
 const HEAD_TOP_REST: Vec2 = { x: 9, y: -BODY_HEIGHT };
 const SNOUT_REST: Vec2 = { x: 31.7, y: -61 };
+const BRACED_SHOULDERS = { L: { x: -26, y: -30 }, R: { x: 12, y: -30 } };
 
 const sign = (v: number): number => (v >= 0 ? 1 : -1);
 
@@ -131,7 +136,10 @@ export function solveCharacter(pose: Pose, deformer = new BodyDeformer()): Chara
   const arms = {} as Record<Side, LimbGeometry>;
   const legs = {} as Record<Side, LimbGeometry>;
   for (const side of SIDES) {
-    const shoulder = toWorld(deformer.map(ARMS[side].shoulder));
+    const anchor = pose.brace > 0.001
+      ? mix(ARMS[side].shoulder, BRACED_SHOULDERS[side], clamp01(pose.brace))
+      : ARMS[side].shoulder;
+    const shoulder = toWorld(deformer.map(anchor));
     shoulders[side] = shoulder;
     const arm = solveHose(shoulder, pose.hands[side], ARMS[side].length * s, pose.armBend[side]);
     let inside = 0;
@@ -167,7 +175,10 @@ export function solveCharacter(pose: Pose, deformer = new BodyDeformer()): Chara
   const head: HeadFrame = {
     center: toWorld(deformer.map(HEAD_CENTER_REST)),
     top: toWorld(deformer.map(HEAD_TOP_REST)),
-    mouth: toWorld(body.jaw),
+    mouth: contour[body.lipEnd],
+    upperLip: contour[body.lipStart],
+    lipStart: body.lipStart,
+    lipEnd: body.lipEnd,
     snout: toWorld(deformer.map(SNOUT_REST)),
     angle: angleToWorld(headAngle),
     mirror,

@@ -1,0 +1,159 @@
+/**
+ * 对话框图鉴：排列展示角色头顶弹出的全部气泡（贴图气泡、矢量文字气泡、动态玉料特写气泡）。
+ * 地址：`?bubbles`（可选 `&zoom=2`）。
+ */
+import { Rng } from "../core/random";
+import type { ResultId } from "../jade/catalog";
+import { createStone } from "../jade/material";
+import { JadePiece } from "../jade/piece";
+import { CharacterMotor } from "../motion/motor";
+import { Compositor, type Frame, type View } from "../render/compositor";
+import { SpriteStore } from "../render/images";
+import { LIVING_SPRITES } from "../scene/assets";
+import { Effects, type BubbleSprite } from "../scene/effects";
+import { LAYOUT, StallScene } from "../scene/stall-scene";
+
+interface BubbleEntry {
+  id: string;
+  group: "A · 手绘贴图" | "B · 矢量文字" | "C · 玉料特写";
+  title: string;
+  note: string;
+  content: { sprite?: BubbleSprite; text?: string; piece?: "cut" | "product" };
+}
+
+const ENTRIES: readonly BubbleEntry[] = [
+  { id: "#01", group: "A · 手绘贴图", title: "bubbleWaiting", note: "等客中", content: { sprite: "bubbleWaiting" } },
+  { id: "#02", group: "A · 手绘贴图", title: "bubbleGood", note: "看好 / 见绿", content: { sprite: "bubbleGood" } },
+  { id: "#03", group: "A · 手绘贴图", title: "bubbleOops", note: "不妙 / 见裂", content: { sprite: "bubbleOops" } },
+  { id: "#04", group: "A · 手绘贴图", title: "bubbleCutting", note: "切石机工作", content: { sprite: "bubbleCutting" } },
+  { id: "#05", group: "A · 手绘贴图", title: "bubbleOpenedGreen", note: "切开大涨", content: { sprite: "bubbleOpenedGreen" } },
+  { id: "#06", group: "B · 矢量文字", title: "♪", note: "摸头结束", content: { text: "♪" } },
+  { id: "#07", group: "B · 矢量文字", title: "hi!", note: "挥手打招呼", content: { text: "hi!" } },
+  { id: "#08", group: "B · 矢量文字", title: "hey!", note: "连戳恼火", content: { text: "hey!" } },
+  { id: "#09", group: "B · 矢量文字", title: "!!!", note: "连戳暴怒", content: { text: "!!!" } },
+  { id: "#10", group: "B · 矢量文字", title: "hmph", note: "重摔生气", content: { text: "hmph" } },
+  { id: "#11", group: "B · 矢量文字", title: "...", note: "跑回摊位", content: { text: "..." } },
+  { id: "#12", group: "B · 矢量文字", title: "hmm…", note: "放大镜 / 看石", content: { text: "hmm…" } },
+  { id: "#13", group: "B · 矢量文字", title: "promising~", note: "看石有戏", content: { text: "promising~" } },
+  { id: "#14", group: "B · 矢量文字", title: "…?", note: "深磨前疑惑", content: { text: "…?" } },
+  { id: "#15", group: "B · 矢量文字", title: "violet~", note: "擦窗见紫", content: { text: "violet~" } },
+  { id: "#16", group: "B · 矢量文字", title: "golden~", note: "擦窗见黄", content: { text: "golden~" } },
+  { id: "#17", group: "B · 矢量文字", title: "glassy!!", note: "擦窗高冰", content: { text: "glassy!!" } },
+  { id: "#18", group: "B · 矢量文字", title: "just mist…", note: "擦窗见雾", content: { text: "just mist…" } },
+  { id: "#19", group: "B · 矢量文字", title: "dry…", note: "擦窗底干", content: { text: "dry…" } },
+  { id: "#20", group: "B · 矢量文字", title: "IMPERIAL!!", note: "切出帝王绿", content: { text: "IMPERIAL!!" } },
+  { id: "#21", group: "B · 矢量文字", title: "nice cut~", note: "高冰飘花片", content: { text: "nice cut~" } },
+  { id: "#22", group: "B · 矢量文字", title: "no luck…", note: "切出废石", content: { text: "no luck…" } },
+  { id: "#23", group: "B · 矢量文字", title: "hmm… nice", note: "白雾温润玉", content: { text: "hmm… nice" } },
+  { id: "#24", group: "B · 矢量文字", title: "WOW!!", note: "春彩 / 棱晶", content: { text: "WOW!!" } },
+  { id: "#25", group: "B · 矢量文字", title: "glass!!", note: "高冰玻璃种", content: { text: "glass!!" } },
+  { id: "#26", group: "B · 矢量文字", title: "violet~!", note: "紫罗兰春料", content: { text: "violet~!" } },
+  { id: "#27", group: "B · 矢量文字", title: "two-tone!!", note: "黄加绿巧色", content: { text: "two-tone!!" } },
+  { id: "#28", group: "B · 矢量文字", title: "…sigh", note: "裂料敲解叹气", content: { text: "…sigh" } },
+  { id: "#29a", group: "C · 玉料特写", title: "切面放大特写", note: "revealCut", content: { piece: "cut" } },
+  { id: "#29b", group: "C · 玉料特写", title: "成品放大特写", note: "showcase", content: { piece: "product" } },
+];
+
+function makeSamplePiece(kind: "cut" | "product", id: ResultId = "imperial_round"): JadePiece {
+  const stone = createStone(20261213, id);
+  const whole = JadePiece.raw(stone, { x: 0, y: 0 });
+  const [main] = whole.split({ x: 0.6, y: -stone.shape.height / 2 }, { x: -1, y: 0.06 });
+  main.turnGoal = 1;
+  main.turn.reset(1);
+  if (kind === "cut") return main;
+  const product = main.carveProduct("bangle_round");
+  const P = product.product!;
+  P.frosted = 0;
+  P.carve = 1;
+  P.drilled = 1;
+  P.cord = 1;
+  P.setting = 1;
+  P.stand = 1;
+  product.polish = 1;
+  return product;
+}
+
+export async function mountBubbleGallery(host: HTMLElement): Promise<void> {
+  const sprites = new SpriteStore();
+  await sprites.loadAll(LIVING_SPRITES);
+
+  const params = new URLSearchParams(location.search);
+  const cols = 5;
+  const rows = Math.ceil(ENTRIES.length / cols);
+  const cellW = 240;
+  const cellH = 180;
+  const zoom = Number(params.get("zoom") ?? "0");
+  const scale = zoom > 0 ? zoom : Math.min(1.4, (window.innerWidth - 24) / (cols * cellW));
+  const dpr = window.devicePixelRatio || 1;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(cols * cellW * scale * dpr);
+  canvas.height = Math.round(rows * cellH * scale * dpr);
+  canvas.style.width = `${cols * cellW * scale}px`;
+  canvas.style.height = `${rows * cellH * scale}px`;
+  canvas.style.background = "#f8f7f2";
+  host.appendChild(canvas);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const cellCanvas = document.createElement("canvas");
+  const cellScale = 2.4;
+  cellCanvas.width = Math.round(cellW * dpr);
+  cellCanvas.height = Math.round(132 * dpr);
+  const compositor = new Compositor(cellCanvas, sprites);
+  compositor.painter.style.boil = 0;
+
+  const scene = new StallScene(1);
+  scene.attachSprites(sprites);
+  // 角色放在远端坐标，保证主场景桌凳不进入气泡预览视口。
+  const rootPos = { x: -400, y: LAYOUT.floorY };
+  const motor = new CharacterMotor(scene.environment(), rootPos, { facing: 1, seed: 1 });
+  motor.step(1 / 120);
+  const effects = new Effects(new Rng(1));
+  const cutPiece = makeSamplePiece("cut", "imperial_round");
+  const prodPiece = makeSamplePiece("product", "imperial_round");
+
+  ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+
+  ENTRIES.forEach((entry, index) => {
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    const x0 = col * cellW;
+    const y0 = row * cellH;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#dedcd2";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x0 + 6, y0 + 6, cellW - 12, cellH - 12, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    if (entry.content.piece === "cut") effects.say({ piece: cutPiece }, 5);
+    else if (entry.content.piece === "product") effects.say({ piece: prodPiece }, 5);
+    else if (entry.content.sprite) effects.say({ sprite: entry.content.sprite }, 5);
+    else effects.say({ text: entry.content.text }, 5);
+    effects.bubble!.pop.reset(1);
+
+    const headTop = motor.geometry.head.top;
+    const view: View = {
+      scale: cellScale,
+      ox: 52 - headTop.x * cellScale,
+      oy: 108 - headTop.y * cellScale,
+      dpr,
+      width: cellW,
+      height: 132,
+    };
+    const frame: Frame = { motor, scene, effects, time: 0, debug: false };
+    compositor.render(view, frame);
+
+    ctx.drawImage(cellCanvas, x0 + 6, y0 + 24, cellW - 12, 126);
+
+    ctx.fillStyle = "#1f2421";
+    ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${entry.id} ${entry.title}`, x0 + 14, y0 + 22);
+    ctx.fillStyle = "#666b66";
+    ctx.font = '11px "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${entry.group} · ${entry.note}`, x0 + 14, y0 + cellH - 16);
+  });
+}

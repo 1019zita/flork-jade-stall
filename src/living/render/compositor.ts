@@ -3,12 +3,13 @@ import { JadePainter } from "../jade/jade-painter";
 import { JadePiece } from "../jade/piece";
 import type { CharacterMotor } from "../motion/motor";
 import { SIDES, type Side } from "../rig/flork-model";
-import type { Effects } from "../scene/effects";
+import type { Effects, Pebble } from "../scene/effects";
 import type { Box, Prop } from "../scene/props";
-import { FRONT_FLOOR_Y, LAYOUT, STALL_SPAN, TABLE, type StallScene } from "../scene/stall-scene";
+import { FRONT_FLOOR_Y, LAYOUT, STALL_SPAN, TABLE, type ScreenBounds, type StallScene } from "../scene/stall-scene";
 import { CharacterPainter } from "./character-painter";
 import type { Sprite, SpriteStore } from "./images";
 import { MarksPainter } from "./marks-painter";
+import { paintLipDrop, paintSpin } from "./spin-painter";
 
 /** 世界 → CSS 像素：css = world * scale + offset；设备像素再乘 dpr。 */
 export interface View {
@@ -33,6 +34,28 @@ export interface Frame {
 
 const LENS_ZOOM = 1.75;
 const BUBBLE_FONT = '"Segoe Print", "Comic Sans MS", "Bradley Hand", cursive';
+
+/** 碰撞沿用外接圆，贴边时按旋转、压扁和淡出后的真实轮廓补齐间隙。 */
+function boulderCenter(p: Pebble, screen: ScreenBounds | null, sx: number, sy: number): Vec2 {
+  const c = Math.cos(p.angle);
+  const s = Math.sin(p.angle);
+  let left = 0, right = 0, up = 0, down = 0;
+  for (const pt of p.outline) {
+    const x = (pt.x * c - pt.y * s) * sx;
+    const y = (pt.x * s + pt.y * c) * sy;
+    left = Math.max(left, -x);
+    right = Math.max(right, x);
+    up = Math.max(up, -y);
+    down = Math.max(down, y);
+  }
+  const gap = (distance: number, extent: number): number =>
+    (p.radius - extent) * Math.max(0, Math.min(1, 2 - distance / p.radius));
+  const { x, y } = p.pos;
+  return {
+    x: x - gap(x - (screen?.left ?? 0), left) + gap((screen?.right ?? 292) - x, right),
+    y: y - gap(y - (screen?.top ?? 0), up) + gap((screen?.floor ?? FRONT_FLOOR_Y) - y, down),
+  };
+}
 
 function drawSprite(
   ctx: CanvasRenderingContext2D,
@@ -126,8 +149,22 @@ export class Compositor {
       if (scene.gloved[side]) this.drawMitten(ctx, motor, side);
     };
 
+    const shk = scene.shake;
+    const shkA = scene.shakeAngle;
+    const shaking = scene.isShaking;
+    const tableTransform = (): void => {
+      ctx.translate(TABLE.centerX + shk.x, FRONT_FLOOR_Y + shk.y);
+      ctx.rotate(shkA);
+      ctx.translate(-TABLE.centerX, -FRONT_FLOOR_Y);
+    };
+
     // 收在桌下的工具：画在桌布后面（伸手去拿时手也在桌布后面）。
+    if (shaking) {
+      ctx.save();
+      tableTransform();
+    }
     for (const prop of props) if (!prop.holder && prop.stowed) this.drawProp(ctx, prop, time);
+    if (shaking) ctx.restore();
 
     // 影子：落在他正下方的地面上（摊位后排或屏幕地面），离地越高越小越淡。
     const floorY = scene.floorAt(motor.root.x);
@@ -143,30 +180,51 @@ export class Compositor {
 
     // 桌子后面右端的小板凳（在角色身后、桌子后面）。腿压在凳子上的地方先垫一道纸色衬边。
     const stool = LAYOUT.stool;
-    drawSprite(ctx, this.sprites.get("stool"), stool.at, stool.base, stool.scale);
-    ctx.save();
-    ctx.globalCompositeOperation = "source-atop";
-    this.painter.legHalo(ctx, geo, time);
-    ctx.restore();
-
-    // 桌子后面的角色。
-    this.painter.legs(ctx, geo, time);
-    for (const side of SIDES) if (!scene.handOver[side] && !geo.arms[side].front && side !== magnifierHand) drawArm(side);
-    this.painter.body(ctx, geo, time);
-    for (const side of SIDES) if (!scene.handOver[side] && geo.arms[side].front && side !== magnifierHand) drawArm(side);
+    drawSprite(ctx, this.sprites.get("stool"), { x: stool.at.x + shk.x * 1.2, y: stool.at.y + shk.y * 1.2 }, stool.base, stool.scale, shkA);
+    const spin = scene.spinRecovery;
+    const drawActor = (): void => {
+      ctx.save();
+      ctx.globalCompositeOperation = "source-atop";
+      this.painter.legHalo(ctx, geo, time);
+      ctx.restore();
+      this.painter.legs(ctx, geo, time);
+      const inFront = (side: Side) => geo.arms[side].front || (side === "R" && spin?.phase === "wipe");
+      for (const side of SIDES) if (!scene.handOver[side] && !inFront(side) && side !== magnifierHand) drawArm(side);
+      this.painter.body(ctx, geo, time);
+      if (spin?.phase === "wipe") paintLipDrop(ctx, geo.head, spin.age);
+      for (const side of SIDES) if (!scene.handOver[side] && inFront(side) && side !== magnifierHand) drawArm(side);
+    };
+    if (!spin) drawActor();
 
     // 桌子与招牌。
+    if (shaking) {
+      ctx.save();
+      tableTransform();
+    }
     drawSprite(ctx, this.sprites.get(TABLE.sprite), TABLE.origin, { x: 0, y: 0 }, TABLE.scale);
-    drawSprite(ctx, this.sprites.get("sign"), LAYOUT.sign.at, LAYOUT.sign.base, LAYOUT.sign.scale);
+    if (shaking) ctx.restore();
+    drawSprite(
+      ctx,
+      this.sprites.get("sign"),
+      { x: LAYOUT.sign.at.x + shk.x * 1.35, y: LAYOUT.sign.at.y + shk.y * 1.35 },
+      LAYOUT.sign.base,
+      LAYOUT.sign.scale,
+      shkA * 1.5,
+    );
 
     // 桌上的道具：按与桌面的接触点由后往前画；玉料带一点软影子。
     // 放在切石机托槽里的石头夹在机身与托槽前沿之间（托槽前沿重画一遍压在石头上）。
     const resting = props.filter((p) => !p.holder && !p.stowed).sort((a, b) => a.baseY() - b.baseY());
+    if (shaking) {
+      ctx.save();
+      tableTransform();
+    }
     for (const prop of resting) {
       if (prop instanceof JadePiece && prop.seated) continue;
       if (prop instanceof JadePiece && prop.resting) this.jade.shadow(ctx, prop.toWorld({ x: 0, y: 0 }), prop.size.w);
       this.drawProp(ctx, prop, time);
     }
+    if (shaking) ctx.restore();
 
     // 手电光束。
     const beam = scene.beam();
@@ -216,7 +274,8 @@ export class Compositor {
       this.painter.arm(ctx, geo, magnifierHand, time);
     }
 
-    // 粒子、漫画标记、气泡。
+    // 粒子、小石子、漫画标记、气泡。
+    this.drawPebbles(ctx, frame);
     for (const p of effects.particles) {
       if (p.age < 0) continue;
       const fade = 1 - p.age / p.life;
@@ -227,6 +286,11 @@ export class Compositor {
       const sprite = p.sprite ? this.sprites.get(p.sprite) : null;
       if (!sprite) continue;
       drawSprite(ctx, sprite, p.pos, { x: sprite.width / 2, y: sprite.height / 2 }, p.size / sprite.width, p.angle, 1, Math.min(1, fade * 2.5));
+    }
+    // 彩蛋震飞到前排后，桌布、巨石与碎屑都不能遮住扶膝和擦嘴。
+    if (spin) {
+      paintSpin(ctx, spin, geo, floorY, this.painter.style.ink);
+      drawActor();
     }
     this.marks.paint(ctx, geo, motor.markValues(), time);
     this.drawBubble(ctx, frame);
@@ -241,6 +305,13 @@ export class Compositor {
   contentBounds(frame: Frame): Box {
     const { motor, scene, effects } = frame;
     const box: Box = { x0: STALL_SPAN.x0, y0: LAYOUT.backEdgeY - 16, x1: STALL_SPAN.x1, y1: FRONT_FLOOR_Y + 3 };
+    if (scene.isShaking) {
+      const pad = Math.ceil(Math.hypot(scene.shake.x, scene.shake.y) * 1.5) + 6;
+      box.x0 -= pad;
+      box.y0 -= pad;
+      box.x1 += pad;
+      box.y1 += pad;
+    }
     const add = (x0: number, y0: number, x1: number, y1: number): void => {
       box.x0 = Math.min(box.x0, x0);
       box.y0 = Math.min(box.y0, y0);
@@ -267,6 +338,11 @@ export class Compositor {
     // 影子。
     const floorY = scene.floorAt(motor.root.x);
     add(motor.root.x - 26, floorY - 4, motor.root.x + 26, floorY + 5);
+    if (scene.spinRecovery) {
+      const { mouth, mirror, scale } = geo.head;
+      const splashX = mouth.x + mirror * 48 * scale;
+      add(splashX - 30 * scale, mouth.y - 26 * scale, splashX + 30 * scale, floorY + 6 * scale);
+    }
     for (const prop of scene.allProps()) {
       if (prop.gone) continue;
       const b = prop.worldBox();
@@ -275,6 +351,11 @@ export class Compositor {
     for (const p of effects.particles) {
       const r = Math.max(4, p.size) + 2;
       add(p.pos.x - r, p.pos.y - r, p.pos.x + r, p.pos.y + r);
+    }
+    const pebbleFloor = scene.screen?.floor ?? FRONT_FLOOR_Y;
+    for (const p of effects.pebbles) {
+      const r = p.radius * (p.isBoulder ? 1.2 : 1) + 4;
+      add(p.pos.x - r, p.pos.y - r, p.pos.x + r, Math.max(p.pos.y + r, pebbleFloor + 3));
     }
     const beam = scene.beam();
     if (beam) add(beam.origin.x - beam.length, beam.origin.y - beam.length, beam.origin.x + beam.length, beam.origin.y + beam.length);
@@ -370,6 +451,90 @@ export class Compositor {
     ctx.clip();
     ctx.drawImage(sprite.image, -g.x, -g.y);
     ctx.restore();
+  }
+
+  private drawPebbles(ctx: CanvasRenderingContext2D, frame: Frame): void {
+    const { effects, scene } = frame;
+    if (effects.pebbles.length === 0) return;
+    const floorY = scene.screen?.floor ?? FRONT_FLOOR_Y;
+    for (const p of effects.pebbles) {
+      if (p.outline.length < 3) continue;
+      const fadeWindow = p.isBoulder ? 0.65 : 0.45;
+      const fade = Math.max(0, Math.min(1, (p.life - p.age) / fadeWindow));
+      if (fade <= 0.01) continue;
+      const shrink = 0.72 + 0.28 * fade;
+      const squash = p.squash > 0.01 ? p.squash : 0;
+      const horizontal = Math.abs(Math.cos(p.impactAngle)) > 0.5;
+      const sx = shrink * (1 + squash * (horizontal ? -0.28 : 0.22));
+      const sy = shrink * (1 + squash * (horizontal ? 0.22 : -0.28));
+      const center = p.isBoulder ? boulderCenter(p, scene.screen, sx, sy) : p.pos;
+      const lift = Math.max(0, floorY - (p.pos.y + p.radius));
+      if (lift < (p.isBoulder ? 56 : 24)) {
+        const k = 1 - lift / (p.isBoulder ? 56 : 24);
+        ctx.save();
+        ctx.globalAlpha = (p.isBoulder ? 0.2 : 0.16) * k * fade;
+        ctx.fillStyle = "#1a1a1a";
+        ctx.beginPath();
+        ctx.ellipse(
+          center.x,
+          floorY + 0.4,
+          p.radius * ((p.isBoulder ? 0.75 : 0.65) + (p.isBoulder ? 0.25 : 0.35) * k),
+          Math.max(p.isBoulder ? 1.8 : 0.7, p.radius * (p.isBoulder ? 0.2 : 0.28) * k),
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(center.x, center.y);
+      ctx.scale(sx, sy);
+      ctx.rotate(p.angle);
+      if (p.isBoulder) {
+        ctx.scale(p.scale, p.scale);
+        this.jade.draw(ctx, p.piece, frame.time);
+        ctx.restore();
+        continue;
+      }
+      ctx.beginPath();
+      p.outline.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+      ctx.closePath();
+      ctx.fillStyle = p.fill;
+      ctx.fill();
+
+      // 亮面刻面
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(p.outline[0].x, p.outline[0].y);
+      ctx.lineTo(p.outline[1].x, p.outline[1].y);
+      ctx.lineTo(p.outline[2].x, p.outline[2].y);
+      ctx.closePath();
+      ctx.fillStyle = p.highlight;
+      ctx.fill();
+
+      // 暗部刻面
+      if (p.outline.length >= 6) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(p.outline[3].x, p.outline[3].y);
+        ctx.lineTo(p.outline[4].x, p.outline[4].y);
+        ctx.lineTo(p.outline[5].x, p.outline[5].y);
+        ctx.closePath();
+        ctx.fillStyle = p.shade;
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      p.outline.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+      ctx.closePath();
+      ctx.lineWidth = 0.8;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = this.painter.style.ink;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private drawParticle(ctx: CanvasRenderingContext2D, p: Effects["particles"][number], fade: number): void {

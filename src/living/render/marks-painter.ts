@@ -84,10 +84,10 @@ export class MarksPainter {
       }
     }
 
-    // 汗滴 —— 担心/晕：后脑勺上方的水滴。
+    // 汗滴 —— 担心/晕：后脑勺中侧外缘的水滴（与怒筋槽位错开）。
     if (marks.sweat > 0.02) {
       const bob = Math.sin(time * 2.2) * 0.8;
-      const p = headPoint(head, -25, -21 + bob);
+      const p = headPoint(head, -31, -10 + bob);
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.scale(marks.sweat * head.scale, marks.sweat * head.scale);
@@ -108,7 +108,7 @@ export class MarksPainter {
       // 经典“💢”：四段背向中心的短弧，围成一个四角星形缺口。
       const pulse = 1 + Math.sin(time * 9) * 0.1;
       const k = marks.anger * pulse;
-      const cx = -24;
+      const cx = -22;
       const cy = -22;
       for (let q = 0; q < 4; q += 1) {
         const dir = Math.PI / 4 + (q * Math.PI) / 2;

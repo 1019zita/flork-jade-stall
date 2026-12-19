@@ -97,9 +97,9 @@ const closed = (poly: readonly Vec2[]): Vec2[] => [...poly, poly[0]];
 function jadeCleanup(ctx: ActorContext): void {
   const { scene } = ctx;
   cleanup(ctx);
-  // 搬到一半被打断的桌下道具：静止位置还在货架上的，就让它回到桌布后面。
-  for (const tool of [scene.props.cutter, scene.props.tray]) {
-    if (!tool.held && tool.rest.y > LAYOUT.frontEdgeY) tool.stowed = true;
+  // 搬到一半被打断的桌下道具与工件：静止位置还在货架上的，就让它回到桌布后面。
+  for (const prop of scene.allProps()) {
+    if (!prop.held && prop.rest.y > LAYOUT.frontEdgeY) prop.stowed = true;
   }
   for (const piece of scene.pieces) piece.backlit = false;
   // 展示时握点挪到了托盘中心；被打断后恢复成端头握点（静止位置随之平移，不会跳）。
@@ -140,6 +140,11 @@ function* drop(ctx: ActorContext, side: "L" | "R", prop: Prop): Script {
   prop.aim = prop.restForward(Math.sign(prop.fx) || 1);
   yield* reach(ctx, side, prop.rest, { tolerance: 1, speed: 16, timeout: 3.5, layer: "under" });
   ctx.motor.override(side === "L" ? "gripL" : "gripR", 0);
+  // 松手前立刻切入桌后收纳态，避免 yield 0.12s 期间因 holder=null && stowed=false 被画到桌布正面闪一帧。
+  prop.stowed = true;
+  for (const piece of ctx.scene.pieces) {
+    if (piece.seated?.on === prop) piece.stowed = true;
+  }
   prop.detach();
   yield 0.12;
   ctx.motor.releaseHand(side);
@@ -1435,8 +1440,8 @@ function* sweepStall(ctx: ActorContext): Script {
       scene.removePiece(piece);
       continue;
     }
-    // 扔进桌下的料筐。
-    piece.rest = { x: baseOf(piece).x - 6, y: LAYOUT.shelfY + 6 };
+    // 扔进桌下的料筐（水平约束在梯形桌布全高遮挡区内）。
+    piece.rest = { x: clamp(baseOf(piece).x - 6, 106, 184), y: LAYOUT.shelfY + 6 };
     crouch(ctx, 10);
     yield* drop(ctx, "R", piece);
     crouch(ctx, null);
@@ -1490,7 +1495,7 @@ export function* restock(ctx: ActorContext): Script {
       if (piece.gone) continue;
       yield* walkTo(ctx, baseOf(piece).x - 42);
       if (yield* pickUp(ctx, piece, 6)) {
-        piece.rest = { x: baseOf(piece).x - 6, y: LAYOUT.shelfY + 6 };
+        piece.rest = { x: clamp(baseOf(piece).x - 6, 106, 184), y: LAYOUT.shelfY + 6 };
         crouch(ctx, 10);
         yield* drop(ctx, "R", piece);
         crouch(ctx, null);

@@ -94,6 +94,9 @@ export class Prop {
 
   private readonly posDyn: Dyn2;
   private readonly angleDyn: Dyn1;
+  /** 桌面震起的离桌高度和向上速度，独立于抓取与归位弹簧。 */
+  private lift = 0;
+  private riseSpeed = 0;
   /** 连续展开的目标角（避免跨越 ±π 时目标跳变 2π 造成弹簧冲击）。 */
   private angleGoal: number;
 
@@ -122,6 +125,7 @@ export class Prop {
     this.rest = { x: this.rest.x + d.x, y: this.rest.y + d.y };
     this.grip = { ...g };
     this.pos = world;
+    this.lift = this.riseSpeed = 0;
     this.posDyn.reset(world);
   }
 
@@ -140,6 +144,7 @@ export class Prop {
     this.angle = angle;
     this.restAngle = angle;
     this.angleGoal = angle;
+    this.lift = this.riseSpeed = 0;
     this.posDyn.reset(pos);
     this.angleDyn.reset(angle);
   }
@@ -151,10 +156,11 @@ export class Prop {
   /** 是否已静止在原位（可以再次被抓取）。 */
   get resting(): boolean {
     const v = this.posDyn.velocity;
-    return this.holder === null && Math.hypot(this.pos.x - this.rest.x, this.pos.y - this.rest.y) < 0.8 && Math.hypot(v.x, v.y) < 4;
+    return !this.held && !this.riseSpeed && !this.lift && Math.hypot(this.pos.x - this.rest.x, this.pos.y - this.rest.y) < 0.8 && Math.hypot(v.x, v.y) < 4;
   }
 
   attach(side: Side): void {
+    this.lift = this.riseSpeed = 0;
     this.holder = side;
   }
 
@@ -223,6 +229,14 @@ export class Prop {
     return boxOf(pts.map((p) => this.toWorld(p)));
   }
 
+  /** 给静置在桌面上的道具施加震动冲量，使其弹性跃起后落回原位。 */
+  jolt(dvPos: Vec2, dvAngle = 0): void {
+    if (this.held || this.gone || this.stowed) return;
+    this.posDyn.x.kick(dvPos.x);
+    this.riseSpeed = -dvPos.y;
+    this.angleDyn.kick(dvAngle);
+  }
+
   /**
    * 每步更新。`hand` 为持有者手的末端；`facing` 为持有者当前的连续面朝值。
    */
@@ -243,6 +257,16 @@ export class Prop {
       this.posDyn.reset(this.pos);
     } else {
       this.pos = this.posDyn.step(dt, this.rest);
+      // 抛物线回落。接触桌面后损失大部分速度，再短促地跳一下。
+      if (this.lift > 0 || this.riseSpeed > 0) {
+        this.riseSpeed -= 1120 * dt;
+        this.lift += this.riseSpeed * dt;
+        if (this.lift <= 0) {
+          this.lift = 0;
+          this.riseSpeed = this.riseSpeed < -110 ? -this.riseSpeed * 0.35 : 0;
+        }
+        this.pos.y -= this.lift;
+      }
       const restAngle = this.fx >= 0 ? this.restAngle : -this.restAngle;
       this.angleGoal += wrapAngle(restAngle - this.angleGoal);
       this.angle = this.angleDyn.step(dt, this.angleGoal);

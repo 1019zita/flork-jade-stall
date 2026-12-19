@@ -175,6 +175,9 @@ export interface BodyContour {
   rest: Vec2[];
   /** 嘴角点下标。 */
   cornerIndex: number;
+  /** 上下唇在闭合轮廓中的起止位置。 */
+  lipStart: number;
+  lipEnd: number;
   /** 下唇前端（形变后）。 */
   jaw: Vec2;
   /** 上唇前端（形变后）。 */
@@ -189,6 +192,7 @@ export function buildBodyContour(deformer: BodyDeformer, shape: BodyShape): Body
   sampleCubic(BODY.P2, BODY.c23a, BODY.c23b, BODY.P3, 12, rest);
   sampleCubic(BODY.P3, BODY.c34a, BODY.c34b, BODY.P4, 6, rest);
   sampleCubic(BODY.P4, BODY.c45a, BODY.c45b, BODY.P5, 6, rest);
+  const lipStart = rest.length - 1;
   sampleLine(BODY.P5, BODY.P6, 3, rest);
 
   const mouth = mouthCurves(shape.mouthOpen, shape.mouthWide, shape.smile);
@@ -196,6 +200,7 @@ export function buildBodyContour(deformer: BodyDeformer, shape: BodyShape): Body
   const cornerIndex = rest.length - 1;
   sampleCubic(mouth.floor[0], mouth.floor[1], mouth.floor[2], mouth.floor[3], 14, rest);
   const jawRest = mouth.floor[3];
+  const lipEnd = rest.length - 1;
   sampleLine(jawRest, BODY.P7, 16, rest);
   sampleLine(BODY.P7, BODY.P0, 12, rest);
   rest.pop(); // 闭合路径不重复首点。
@@ -205,7 +210,9 @@ export function buildBodyContour(deformer: BodyDeformer, shape: BodyShape): Body
     points,
     rest,
     cornerIndex,
-    jaw: deformer.map(jawRest),
-    upperLip: deformer.map(BODY.P5),
+    lipStart,
+    lipEnd,
+    jaw: points[lipEnd],
+    upperLip: points[lipStart],
   };
 }

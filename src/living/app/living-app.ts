@@ -155,6 +155,7 @@ export class LivingApp {
     const ctx: ActorContext = { motor: this.motor, scene: this.scene, effects: this.effects, rng };
     this.brain = new Brain(ctx);
     this.brain.autonomy = !params.has("still");
+    this.brain.onForceRelease = () => this.forceReleasePointer();
     this.motor.events.landed = (impact, at) => {
       this.effects.puff({ x: at.x, y: this.scene.floorAt(at.x) }, Math.min(1.5, impact / 600));
       this.brain.landed(impact);
@@ -325,7 +326,7 @@ export class LivingApp {
       v.width * v.dpr,
       v.height * v.dpr,
       dt,
-      this.motor.mode === "ground",
+      this.motor.mode === "ground" && this.effects.pebbles.length === 0 && !this.scene.isShaking,
     );
   }
 
@@ -425,7 +426,7 @@ export class LivingApp {
     this.brain.update(dt, { cursor: this.cursor, cursorIdle, cursorSpeed: this.cursorSpeed, overHead });
     this.motor.step(dt);
     this.scene.update(dt, this.motor);
-    this.effects.update(dt);
+    this.effects.update(dt, this.scene.screen);
   }
 
   // ------------------------------------------------------------------
@@ -488,7 +489,8 @@ export class LivingApp {
     this.stallFrac = free > 0 ? (ox - minOx) / free : 1;
     this.applyScreen();
     const dWorld = dPx / v.scale;
-    if (!this.scene.atStall(this.motor.root.x) || this.motor.mode !== "ground") {
+    this.effects.shiftX(-dWorld);
+    if (this.scene.spinRecovery || !this.scene.atStall(this.motor.root.x) || this.motor.mode !== "ground") {
       this.motor.shiftX(-dWorld);
     } else {
       // 脚下的摊位突然动了：身体因惯性往反方向一晃。
@@ -532,6 +534,7 @@ export class LivingApp {
 
   /** 按深度从前往后判定点中了什么。 */
   private pick(p: Vec2, pad: number): PointerTarget {
+    if (this.scene.spinRecovery && this.hitFlork(p, pad)) return "flork";
     const geo = this.motor.geometry;
     const limbPad = geo.lineWidth * 0.5 + pad + 2;
     for (const side of SIDES) {
@@ -644,6 +647,19 @@ export class LivingApp {
     // 指针捕获意外丢失（切窗口、系统弹窗等）也要结束拖拽：否则拖拽锁一直开着，全屏窗口会挡住整个桌面的点击。
     // 正常松手时 pointerup 先到并已清空 this.pointer，这里什么也不做。
     host.addEventListener("lostpointercapture", (event) => finish(event, true));
+  }
+
+  /** 巨石撞框冲击波强行震脱鼠标拖拽，并同步解除穿透锁定。 */
+  private forceReleasePointer(): void {
+    const pointer = this.pointer;
+    if (!pointer || pointer.target !== "flork") return;
+    this.pointer = null;
+    this.passthrough?.setDragging(false);
+    try {
+      this.host.releasePointerCapture(pointer.id);
+    } catch {
+      // 无头测试或浏览器已释放捕获时忽略。
+    }
   }
 
   // ------------------------------------------------------------------

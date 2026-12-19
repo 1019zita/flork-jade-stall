@@ -1,5 +1,5 @@
 import { Dyn1, Dyn2, SPRING, type SpringSpec } from "../core/dynamics";
-import { add, approach, clamp, cross, distance, mix, rotate, smoothstep, sub, type Vec2 } from "../core/math";
+import { add, approach, clamp, cross, distance, mix, rotate, smoothstep, sub, wrapAngle, type Vec2 } from "../core/math";
 import { noise1, Rng } from "../core/random";
 import { BodyDeformer, NEUTRAL_SHAPE } from "../rig/body";
 import { ARMS, GROUND_OFFSET, LEGS, SIDES, type Side } from "../rig/flork-model";
@@ -12,6 +12,7 @@ import { EXPRESSIONS, GESTURES, MARK_IDS, type Expression, type ExpressionId, ty
 export type Channel =
   | "squash"
   | "lean"
+  | "brace"
   | "headTilt"
   | "lookX"
   | "lookY"
@@ -34,6 +35,7 @@ export type Channel =
 const CHANNEL_SPRING: Record<Channel, SpringSpec> = {
   squash: SPRING.squash,
   lean: SPRING.body,
+  brace: SPRING.hold,
   headTilt: { f: 2.2, z: 0.5, r: 0 },
   lookX: SPRING.eyes,
   lookY: SPRING.eyes,
@@ -201,6 +203,7 @@ export class CharacterMotor {
   private pivotAcc: Vec2 = { x: 0, y: 0 };
   private pivotTarget: Vec2 = { x: 0, y: 0 };
   private heldClock = 0;
+  private floorPinGrace = 0;
 
   constructor(
     readonly env: MotorEnvironment,
@@ -490,6 +493,7 @@ export class CharacterMotor {
     this.pivotVel = { x: 0, y: 0 };
     this.pivotAcc = { x: 0, y: 0 };
     this.heldClock = 0;
+    this.floorPinGrace = 0;
     this.ch.squash.kick(-2.4);
     for (const side of SIDES) this.feet[side].air.reset(this.geometry.legs[side].end);
   }
@@ -502,6 +506,7 @@ export class CharacterMotor {
   /** 松手：以抓点速度抛出。 */
   release(): void {
     if (this.mode !== "held") return;
+    this.floorPinGrace = 0;
     this.mode = "air";
     const v = this.pivotVel;
     // 抓点速度 + 绕抓点转动带来的质心切向速度，再整体限速。
@@ -515,12 +520,54 @@ export class CharacterMotor {
     this.rotVel = clamp(this.rotVel, -8, 8);
   }
 
+  /** 被巨石冲击波震飞：立刻脱离抓取或地面状态并按给定速度飞起。 */
+  knockLoose(vel: Vec2, rotVel: number): void {
+    this.mode = "air";
+    this.walkTarget = null;
+    this.pendingWalk = null;
+    this.seat = null;
+    this.hop = null;
+    this.floorPinGrace = 0;
+    const floorLimit = this.floorAt(this.root.x) - GROUND_OFFSET * this.scale - 6;
+    if (this.root.y > floorLimit) this.root.y = floorLimit;
+    this.vel = { ...vel };
+    // 转圈期间累积的整圈不能变成回正弹簧的势能，否则落地还会倒转几十圈。
+    this.rot = wrapAngle(this.rot);
+    this.rotVel = clamp(rotVel, -9, 9);
+    this.ch.squash.kick(-3.8);
+    for (const side of SIDES) this.feet[side].air.reset(this.geometry.legs[side].end);
+  }
+
+  get isWildSpinning(): boolean {
+    if (this.mode !== "held") return false;
+    return (this.floorPinGrace > 0 && Math.abs(this.rotVel) > 3.8) || Math.abs(this.rotVel) > 10.5;
+  }
+
   get heldSeconds(): number {
     return this.mode === "held" ? this.heldClock : 0;
   }
 
   get pivotSpeed(): number {
     return Math.hypot(this.pivotVel.x, this.pivotVel.y);
+  }
+
+  get pivotVelocity(): Vec2 {
+    return { ...this.pivotVel };
+  }
+
+  get pivotAcceleration(): Vec2 {
+    return { ...this.pivotAcc };
+  }
+
+  /** 身体局部点在当前帧的世界线速度（含整体平动与绕抓点/根点的转动切向速度）。 */
+  pointVelocity(local: Vec2): Vec2 {
+    const p = this.localToWorld(local);
+    if (this.mode === "held") {
+      const r = sub(p, this.pivot);
+      return { x: this.pivotVel.x - this.rotVel * r.y, y: this.pivotVel.y + this.rotVel * r.x };
+    }
+    const r = sub(p, this.root);
+    return { x: this.vel.x - this.rotVel * r.y, y: this.vel.y + this.rotVel * r.x };
   }
 
   private comLocal(): Vec2 {
@@ -549,6 +596,7 @@ export class CharacterMotor {
     target.smile = e.face.smile;
     target.squash = e.posture?.squash ?? 0;
     target.lean = (e.posture?.lean ?? 0) * mirror;
+    target.brace = 0;
     target.headTilt = (e.posture?.headTilt ?? 0) * mirror;
     target.facing = this.facingLock ?? this.desiredFacing;
     // 行走时屈膝降低重心：棍状腿才有足够的水平跨度。
@@ -588,9 +636,26 @@ export class CharacterMotor {
 
     // 8) 推进所有弹簧。
     for (const c of Object.keys(this.ch) as Channel[]) this.ch[c].step(dt, target[c]);
+    const markGoals = {} as Record<MarkId, number>;
+    for (const m of MARK_IDS) markGoals[m] = this.markOverrides[m] ?? e.marks?.[m] ?? 0;
     for (const m of MARK_IDS) {
-      const goal = this.markOverrides[m] ?? e.marks?.[m] ?? 0;
+      let goal = markGoals[m];
+      // 怒筋（💢）与汗滴（💧）互斥：旧符号快速退场并等退净后再弹出新符号，避免切换瞬间重叠。
+      if (m === "sweat" && goal === 0 && markGoals.anger > 0 && this.marks.sweat.y > 0) {
+        const next = this.marks.sweat.y * Math.exp(-dt * 45);
+        this.marks.sweat.reset(next < 0.015 ? 0 : next);
+        continue;
+      }
+      if (m === "anger" && goal === 0 && markGoals.sweat > 0 && this.marks.anger.y > 0) {
+        const next = this.marks.anger.y * Math.exp(-dt * 45);
+        this.marks.anger.reset(next < 0.015 ? 0 : next);
+        continue;
+      }
+      if (m === "anger" && goal > 0 && markGoals.sweat === 0 && this.marks.sweat.y > 0.02) goal = 0;
+      if (m === "sweat" && goal > 0 && markGoals.anger === 0 && this.marks.anger.y > 0.02) goal = 0;
       this.marks[m].step(dt, goal);
+      // 消除欠阻尼弹簧退场穿过零点后的正向回弹残影。
+      if (goal === 0 && this.marks[m].y <= 0.01) this.marks[m].reset(0);
     }
 
     // 9) 根运动。
@@ -754,6 +819,9 @@ export class CharacterMotor {
       this.root.y -= push;
       this.pivot.y -= push;
       this.pivotVel.y = Math.min(0, this.pivotVel.y);
+      this.floorPinGrace = 0.55;
+    } else {
+      this.floorPinGrace = Math.max(0, this.floorPinGrace - dt);
     }
     // 竖直加速度拉伸身体。
     this.ch.squash.kick(clamp(this.pivotAcc.y * 0.00045, -0.6, 0.6));
@@ -1015,6 +1083,7 @@ export class CharacterMotor {
     p.facing = c.facing.y;
     p.squash = c.squash.y + breath;
     p.lean = c.lean.y;
+    p.brace = c.brace.y;
     p.headTilt = c.headTilt.y;
     p.lookX = c.lookX.y;
     p.lookY = c.lookY.y;

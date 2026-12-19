@@ -190,6 +190,12 @@ const DEFINITIONS = {
     posture: { squash: 0.05 },
     marks: { sweat: 0.8 },
   },
+  queasy: {
+    label: "晕得想吐",
+    face: face({ eyeOpen: 0, eyeCurve: 1.35, eyeSlant: Math.PI / 2, smile: -1, mouthWide: 0.65 }),
+    posture: { squash: 0.08, lean: 0.15, headTilt: 0.12 },
+    marks: { sweat: 1 },
+  },
 } satisfies Record<string, Omit<Expression, "id">>;
 
 export type ExpressionId = keyof typeof DEFINITIONS;

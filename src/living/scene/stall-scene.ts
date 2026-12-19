@@ -1,4 +1,5 @@
-import { angleOf, distance, pointInPolygon, smoothstep, sub, wrapAngle, type Vec2 } from "../core/math";
+import { Dyn1, Dyn2 } from "../core/dynamics";
+import { angleOf, distance, lerp, pointInPolygon, smoothstep, sub, wrapAngle, type Vec2 } from "../core/math";
 import type { CharacterMotor, MotorEnvironment } from "../motion/motor";
 import { ARMS, SIDES, type Side } from "../rig/flork-model";
 import { spriteHit, type SpriteStore } from "../render/images";
@@ -17,6 +18,7 @@ export const WORLD = { width: 292, height: 269 } as const;
 
 export const TABLE = {
   sprite: "table" as const,
+  centerX: 146,
   imageSize: { x: 1427, y: 747 },
   scale: 0.14,
   /** 贴图左上角的世界坐标。 */
@@ -38,7 +40,7 @@ export const FRONT_FLOOR_Y = tableY(669);
 export const STALL_SPAN = { x0: 22, x1: 292 } as const;
 
 /** 摊位后排与前排地面之间的过渡坡宽度：从屏幕地面走回摊位就是沿这段坡“走进”桌子后面。 */
-const RAMP = 24;
+export const RAMP = 24;
 
 /**
  * 屏幕（窗口可见范围）在世界坐标里的位置：全屏时由应用按窗口设置。
@@ -50,6 +52,14 @@ export interface ScreenBounds {
   top: number;
   /** 屏幕地面（工作区底边）的世界 y。 */
   floor: number;
+}
+
+/** 被巨石震飞后落在摊位前排，擦完嘴再从侧面绕回去。 */
+export interface SpinRecovery {
+  phase: "air" | "dizzy" | "brace" | "rainbow" | "wipe" | "recover" | "return";
+  age: number;
+  /** 从桌前回到正常行走平面的进度，0 在前排，1 在原来的地面。 */
+  back?: number;
 }
 
 export const LAYOUT = {
@@ -207,7 +217,7 @@ export const PROP_SPECS: Record<ToolId, PropSpec> = {
     scale: 1,
     grip: { x: 0, y: 0 },
     axis: 0,
-    home: { x: 88, y: LAYOUT.shelfY },
+    home: { x: 102, y: LAYOUT.shelfY },
     homeAngle: 0,
     holdAim: 0,
     stowed: true,
@@ -252,6 +262,8 @@ export class StallScene {
   forcedRecipe: RecipeId | null = null;
   /** 场景时钟（秒）。 */
   time = 0;
+  private readonly shakeOffset = new Dyn2({ f: 5.4, z: 0.22, r: 0 }, { x: 0, y: 0 });
+  private readonly shakeTilt = new Dyn1({ f: 4.4, z: 0.26, r: 0 }, 0);
   private stoneCount = 0;
 
   constructor(private readonly seed = 1) {
@@ -308,6 +320,7 @@ export class StallScene {
 
   /** 全屏时的屏幕范围（世界坐标）；null = 只有摊位那么大的旧窗口。 */
   screen: ScreenBounds | null = null;
+  spinRecovery: SpinRecovery | null = null;
 
   /**
    * x 处的地面：摊位范围内是桌子后排；摊位以外是屏幕地面（前排），两者之间是一段平滑的坡。
@@ -315,9 +328,9 @@ export class StallScene {
   floorAt(x: number): number {
     const s = this.screen;
     if (!s || s.floor <= LAYOUT.floorY) return LAYOUT.floorY;
-    if (x >= LAYOUT.minX && x <= LAYOUT.maxX) return LAYOUT.floorY;
-    const t = x < LAYOUT.minX ? (LAYOUT.minX - x) / RAMP : (x - LAYOUT.maxX) / RAMP;
-    return LAYOUT.floorY + (s.floor - LAYOUT.floorY) * smoothstep(0, 1, t);
+    const outside = Math.max(0, LAYOUT.minX - x, x - LAYOUT.maxX);
+    const floor = lerp(LAYOUT.floorY, s.floor, smoothstep(0, RAMP, outside));
+    return this.spinRecovery ? lerp(s.floor, floor, this.spinRecovery.back ?? 0) : floor;
   }
 
   /** 人在摊位上（桌子后面那一排），而不是被扔到了屏幕别处。 */
@@ -419,8 +432,51 @@ export class StallScene {
     return goal;
   }
 
+  get shake(): Vec2 {
+    // 桌脚接触的是屏幕底边。回弹向上，倾斜时再抬高整桌以保住较低的一只脚。
+    const { x, y } = this.shakeOffset.value;
+    const halfSpan = (LAYOUT.spanX[1] - LAYOUT.spanX[0]) / 2;
+    return { x, y: -Math.abs(y) - halfSpan * Math.abs(Math.sin(this.shakeAngle)) };
+  }
+
+  get shakeAngle(): number {
+    return this.shakeTilt.y;
+  }
+
+  get isShaking(): boolean {
+    const p = this.shakeOffset.value;
+    const v = this.shakeOffset.velocity;
+    return (
+      Math.hypot(p.x, p.y) > 0.02 ||
+      Math.hypot(v.x, v.y) > 0.1 ||
+      Math.abs(this.shakeTilt.y) > 0.001 ||
+      Math.abs(this.shakeTilt.v) > 0.01
+    );
+  }
+
+  /** 朝远离落点的方向摇晃。重物跃起较低，轻工具滞空更久。 */
+  joltStall(impactX: number, strength = 1): void {
+    const sign = impactX < TABLE.centerX ? 1 : -1;
+    this.shakeOffset.kick({ x: sign * 310 * strength, y: -265 * strength });
+    this.shakeTilt.kick(sign * 2.05 * strength);
+    for (const prop of this.allProps()) {
+      if (!prop.resting || prop.stowed || (prop instanceof JadePiece && prop.seated)) continue;
+      const weight = prop === this.props.cutter ? 0.48 : prop instanceof JadePiece ? 0.78 : 1;
+      const direction = prop.pos.x < impactX ? -1 : 1;
+      const wave = Math.sin(prop.pos.x * 0.27);
+      const kick = weight * strength;
+      prop.jolt({ x: direction * 120 * kick, y: -(206 + wave * 24) * kick }, (direction * 6 + wave * 10) * kick);
+    }
+  }
+
   update(dt: number, motor: CharacterMotor): void {
     this.time += dt;
+    this.shakeOffset.step(dt, { x: 0, y: 0 });
+    this.shakeTilt.step(dt, 0);
+    if (!this.isShaking) {
+      this.shakeOffset.reset({ x: 0, y: 0 });
+      this.shakeTilt.reset(0);
+    }
     for (const side of SIDES) {
       const want = this.wantsOver(side, motor.handTarget(side), motor);
       if (want === this.handOver[side]) continue;

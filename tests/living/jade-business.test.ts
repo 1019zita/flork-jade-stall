@@ -259,4 +259,39 @@ describe("business actions run headless with the real motor and props", () => {
       expect(scene.work.stage).toBe("raw");
     }
   }, 60_000);
+
+  it("stowing cutter, tray/product, and scrap under the table never flashes in front of the tablecloth", () => {
+    const checkNoFlash = (scene: StallScene, ctx: ActorContext, name: string, script: Script): void => {
+      const runner = new ActionRunner();
+      runner.play(name, script, 0);
+      let t = 0;
+      while (runner.busy && t < 120) {
+        runner.step(DT);
+        ctx.motor.step(DT);
+        scene.update(DT, ctx.motor);
+        ctx.effects.update(DT);
+        t += DT;
+        for (const p of scene.allProps()) {
+          const flashed = !p.holder && !p.stowed && !p.gone && p.rest.y > LAYOUT.frontEdgeY;
+          expect(flashed, `${name} t=${t.toFixed(2)} prop=${p.spec.id}`).toBe(false);
+        }
+      }
+    };
+
+    // 1) 切石（含收切石机）+ 加工至展示 + 收摊换料（收托盘成品及剩余半块料）
+    const shop1 = makeShop("imperial_round", 17);
+    checkNoFlash(shop1.scene, shop1.ctx, "cutStone", cutStone(shop1.ctx));
+    shop1.scene.work.recipe = "rcp_cabochon_imperial";
+    for (let i = 0; i < RECIPES.rcp_cabochon_imperial.stages.length; i += 1) {
+      checkNoFlash(shop1.scene, shop1.ctx, `craft-${i}`, craftStep(shop1.ctx));
+    }
+    expect(shop1.scene.work.stage).toBe("shown");
+    checkNoFlash(shop1.scene, shop1.ctx, "restock", restock(shop1.ctx));
+
+    // 2) 废石清扫入桌下料筐（sweepStall）
+    const shop2 = makeShop("dud_plain", 19);
+    checkNoFlash(shop2.scene, shop2.ctx, "dudCut", cutStone(shop2.ctx));
+    checkNoFlash(shop2.scene, shop2.ctx, "sweepStall", craftStep(shop2.ctx));
+    expect(shop2.scene.work.stage).toBe("shown");
+  }, 60_000);
 });

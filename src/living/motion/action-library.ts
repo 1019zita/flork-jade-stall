@@ -444,6 +444,7 @@ export function* landed(ctx: ActorContext, impact: number): Script {
       expr(ctx, "dizzy");
       motor.setMark("sweat", 1);
       yield 1.6;
+      motor.setMark("sweat", null);
       expr(ctx, "annoyed");
       effects.say({ text: "hmph" }, 1.2);
       yield 1;

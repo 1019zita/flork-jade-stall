@@ -22,6 +22,8 @@ export interface Pose {
   squash: number;
   /** 身体弯曲（世界方向：+ 向右）。 */
   lean: number;
+  /** 深弯腰时双肩向下、向内收，手臂随躯干一起下沉。 */
+  brace: number;
   /** 头部额外转角（世界方向：+ 顺时针）。 */
   headTilt: number;
 
@@ -76,6 +78,7 @@ export function restPose(root: Vec2 = { x: 0, y: 0 }, facing = 1, scale = 1): Po
     scale,
     squash: 0,
     lean: 0,
+    brace: 0,
     headTilt: 0,
     lookX: 0,
     lookY: 0,

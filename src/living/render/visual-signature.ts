@@ -61,7 +61,9 @@ export class VisualSampler {
     // 拖拽、空中：逐帧（被甩着的时候什么都在快速变）。
     if (ctx.pointer) this.urgent = "pointer";
     else if (motor.mode !== "ground") this.urgent = motor.mode;
+    else if (scene.spinRecovery) this.urgent = "spinRecovery";
     else if (frame.debug) this.urgent = "debug";
+    if (scene.spinRecovery) this.keyParts.push(`spin:${scene.spinRecovery.phase}`);
 
     this.keyParts.push(
       `v${view.scale.toFixed(4)},${view.ox.toFixed(2)},${view.oy.toFixed(2)},${view.dpr},${view.width},${view.height}`,
@@ -137,6 +139,12 @@ export class VisualSampler {
     // 粒子有寿命，飞着时逐帧；数量进键：最后一粒消失的那一拍也要画（否则会在屏幕上多留一会儿）。
     if (effects.particles.length > 0 && this.urgent === null) this.urgent = "particles";
     this.keyParts.push(`p:${effects.particles.length}`);
+    if (effects.pebbles.length > 0 && this.urgent === null) this.urgent = "pebbles";
+    this.keyParts.push(`pb:${effects.pebbles.length}`);
+    this.push(scene.shake.x * k);
+    this.push(scene.shake.y * k);
+    this.push(scene.shakeAngle * 80 * k);
+    if (scene.isShaking && this.urgent === null) this.urgent = "stallShake";
 
     this.key = this.keyParts.join("|");
   }

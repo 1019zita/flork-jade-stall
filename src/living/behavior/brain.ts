@@ -3,6 +3,7 @@ import * as lib from "../motion/action-library";
 import * as jade from "../motion/jade-actions";
 import type { ActorContext } from "../motion/action-library";
 import { ActionRunner, type Script } from "../motion/actions";
+import { recoverFromSpin } from "../motion/spin-recovery";
 
 /** 大脑每步收到的感知。全部是世界坐标。 */
 export interface Senses {
@@ -61,6 +62,7 @@ export class Brain {
   /** 营业：空闲时按“这块料走到哪一步”推进看石 → 擦窗 → 切石 → 加工 → 展示 → 换料。 */
   business = true;
   readonly runner = new ActionRunner();
+  onForceRelease: (() => void) | null = null;
 
   private time = 0;
   private idleClock = 0;
@@ -83,6 +85,12 @@ export class Brain {
 
   constructor(private readonly ctx: ActorContext) {
     this.restUntil = ctx.rng.range(7, 12);
+    this.ctx.effects.onBoulderImpact = (contact, inwardAngle) => this.handleBoulderImpact(contact, inwardAngle);
+    this.ctx.effects.onBoulderLand = (x, speed) => ctx.scene.joltStall(x, clamp(0.85 + speed / 1600, 0.9, 1.2));
+    // 脚刚着地就被重新抓住时，协程还没迈出第一步，finally 尚未生效。
+    this.runner.onFinish = (name) => {
+      if (name === "spinRecovery") ctx.scene.spinRecovery = null;
+    };
   }
 
   get state(): string {
@@ -128,7 +136,7 @@ export class Brain {
 
     const { motor } = this.ctx;
     if (motor.mode === "held") {
-      this.updateHeld();
+      this.updateHeld(dt);
       this.runner.step(dt);
       return;
     }
@@ -249,8 +257,31 @@ export class Brain {
     effects.say({ text: "♪" }, 1.1);
   }
 
-  private updateHeld(): void {
-    const { motor } = this.ctx;
+  private handleBoulderImpact(contact: Vec2, inwardAngle: number): void {
+    const { motor, scene } = this.ctx;
+    const nx = Math.cos(inwardAngle);
+    const dirX = Math.abs(nx) > 0.5 ? Math.sign(nx) : motor.root.x >= contact.x ? 1 : -1;
+    // 撞侧墙只轻晃一下，落地的主冲击由 onBoulderLand 单独处理。
+    if (Math.abs(nx) > 0.5) scene.joltStall(contact.x, 0.32);
+    // 新的抓取已清掉这次蓄力，旧巨石不能震脱新一次拖拽。
+    if (!this.ctx.effects.boulderLaunched) return;
+    this.onForceRelease?.();
+    if (motor.mode === "held" || motor.mode === "air" || distance(motor.root, contact) < 120) {
+      scene.spinRecovery = { phase: "air", age: 0 };
+      motor.knockLoose({ x: dirX * 220, y: -350 }, -dirX * 6.5);
+      motor.setExpression("shocked");
+    }
+  }
+
+  private updateHeld(dt: number): void {
+    const { motor, effects, scene } = this.ctx;
+    effects.updateWildSpin(dt, motor, scene.screen, scene.stone?.stone);
+    const spinning = effects.wildSpinTime > 0.3;
+    if (spinning) {
+      motor.setExpression("dizzy");
+      if (effects.wildSpinTime > 6) motor.kick("squash", Math.sin(this.time * 40) * 0.28);
+      return;
+    }
     const held = motor.heldSeconds;
     if (held < 0.55) {
       motor.setExpression("shocked");
@@ -259,6 +290,7 @@ export class Brain {
     } else {
       motor.setExpression("worried");
     }
+    if (!effects.boulderLaunched) effects.emitSwingPebbles(dt, motor, scene.stone?.stone.skin);
   }
 
   // ------------------------------------------------------------------
@@ -276,9 +308,11 @@ export class Brain {
   grabbed(at: Vec2): void {
     this.sinceInteraction = 0;
     this.runner.cancel();
+    this.ctx.scene.spinRecovery = null;
     if (this.petting) this.stopPetting();
     this.rub = 0;
     this.ctx.effects.hush();
+    this.ctx.effects.resetSwing();
     this.ctx.motor.grab(at);
     this.ctx.motor.setExpression("shocked");
   }
@@ -289,6 +323,14 @@ export class Brain {
   }
 
   landed(impact: number): void {
+    const recovery = this.ctx.scene.spinRecovery;
+    if (recovery) {
+      if (recovery.phase === "air") {
+        recovery.phase = "dizzy";
+        if (!this.play("spinRecovery", recoverFromSpin(this.ctx, recovery), PRIORITY.landing)) this.ctx.scene.spinRecovery = null;
+      }
+      return;
+    }
     this.play("landed", lib.landed(this.ctx, impact), PRIORITY.landing);
   }
 
