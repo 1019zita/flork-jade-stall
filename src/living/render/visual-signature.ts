@@ -3,7 +3,9 @@ import { JadePiece } from "../jade/piece";
 import { MARK_IDS, type MarkId } from "../motion/expressions";
 import { SIDES } from "../rig/flork-model";
 import type { Prop } from "../scene/props";
+import type { Stage } from "../scene/stage";
 import type { Frame, View } from "./compositor";
+import type { SignatureSink, StagePainter } from "./stage-painter";
 
 /**
  * 画面签名（docs/HOW-IT-WORKS.md §4）：把合成器会画出来的东西压成一串“屏幕像素量”，外加一个离散键，
@@ -14,7 +16,8 @@ import type { Frame, View } from "./compositor";
  * - `key`：层序与离散状态（谁拿着什么、收没收、开没开、有几块料几个洞……），变了必须重画。
  * - `urgent`：靠时间驱动、签名表达不了的动画，以及拖拽、空中：逐帧画。
  *
- * 新增画面元素时要在这里登记；漏掉的东西最多晚一个线条沸腾节拍（1/9 秒）出现——沸腾换帧时总会整帧重画。
+ * 新增画面元素时要在这里登记（场景自己画的东西由场景画家的 `sign` 登记）；
+ * 漏掉的东西最多晚一个线条沸腾节拍（1/9 秒）出现——沸腾换帧时总会整帧重画。
  */
 
 /** 0–1 的量变化 1 相当于多少 CSS 像素。 */
@@ -41,7 +44,7 @@ export interface SampleContext {
   boil: number;
 }
 
-export class VisualSampler {
+export class VisualSampler<S extends Stage = Stage> {
   values = new Float64Array(1024);
   count = 0;
   key = "";
@@ -49,9 +52,24 @@ export class VisualSampler {
 
   private k = 1;
   private readonly keyParts: string[] = [];
+  /** 场景画家登记它那部分的入口。 */
+  private readonly sink: SignatureSink = {
+    length: (v) => this.push(v * this.k),
+    point: (p) => this.point(p),
+    key: (part) => {
+      this.keyParts.push(part);
+    },
+    urgent: (reason) => {
+      if (this.urgent === null) this.urgent = reason;
+    },
+    prop: (prop) => this.prop(prop),
+  };
 
-  sample(frame: Frame, view: View, ctx: SampleContext): void {
-    const { motor, scene, effects } = frame;
+  /** `stage`：这个形态的画家（只用它的 `sign`）。 */
+  constructor(private readonly stage: Pick<StagePainter<S>, "sign">) {}
+
+  sample(frame: Frame<S>, view: View, ctx: SampleContext): void {
+    const { motor, stage, effects } = frame;
     this.count = 0;
     this.keyParts.length = 0;
     this.urgent = null;
@@ -61,9 +79,9 @@ export class VisualSampler {
     // 拖拽、空中：逐帧（被甩着的时候什么都在快速变）。
     if (ctx.pointer) this.urgent = "pointer";
     else if (motor.mode !== "ground") this.urgent = motor.mode;
-    else if (scene.spinRecovery) this.urgent = "spinRecovery";
+    else if (stage.spinRecovery) this.urgent = "spinRecovery";
     else if (frame.debug) this.urgent = "debug";
-    if (scene.spinRecovery) this.keyParts.push(`spin:${scene.spinRecovery.phase}`);
+    if (stage.spinRecovery) this.keyParts.push(`spin:${stage.spinRecovery.phase}`);
 
     this.keyParts.push(
       `v${view.scale.toFixed(4)},${view.ox.toFixed(2)},${view.oy.toFixed(2)},${view.dpr},${view.width},${view.height}`,
@@ -83,7 +101,7 @@ export class VisualSampler {
           this.point(b);
         }
       }
-      this.keyParts.push(geo.arms[side].front ? "f" : "b", scene.handOver[side] ? "o" : "u", scene.gloved[side] ? "g" : "");
+      this.keyParts.push(geo.arms[side].front ? "f" : "b");
     }
     // 眼睛、眼皮是粗笔画：线宽（睁眼程度、眼睛大小）也是画面的一部分。
     for (const stroke of [...geo.eyes, ...geo.lids]) {
@@ -96,27 +114,15 @@ export class VisualSampler {
     this.keyParts.push(`${geo.contour.length}/${geo.eyes.length}/${geo.lids.length}`);
 
     // 影子（与合成器同一算法）：位置与大小。
-    const floorY = scene.floorAt(motor.root.x);
+    const floorY = stage.floorAt(motor.root.x);
     const lift = Math.max(0, floorY - (motor.root.y + 26.3 * motor.scale));
     const shadowK = Math.max(0, 1 - lift / 160);
     this.push(motor.root.x * k);
     this.push(floorY * k);
     this.push(24 * (0.5 + 0.5 * shadowK) * k);
 
-    // 道具与工件。
-    for (const prop of scene.allProps()) this.prop(prop);
-
-    // 手电光束。
-    const beam = scene.beam();
-    if (beam) {
-      // 光束扇形的三个顶点（原点和两条边的远端）：平移、转动、张角的合成位移都落在它们上面。
-      this.point(beam.origin);
-      for (const a of [beam.angle - beam.halfAngle, beam.angle + beam.halfAngle]) {
-        this.push((beam.origin.x + Math.cos(a) * beam.length) * k);
-        this.push((beam.origin.y + Math.sin(a) * beam.length) * k);
-      }
-      this.keyParts.push("beam");
-    }
+    // 场景：手在前景前后、道具与工件、光效、晃动……（场景画家登记）。
+    this.stage.sign(frame, this.sink);
 
     // 漫画标记：强度按量比较；画不画（强度过 0.02）进离散键；会随时间摆动的标记出现时逐帧画。
     const marks = motor.markValues();
@@ -141,10 +147,6 @@ export class VisualSampler {
     this.keyParts.push(`p:${effects.particles.length}`);
     if (effects.pebbles.length > 0 && this.urgent === null) this.urgent = "pebbles";
     this.keyParts.push(`pb:${effects.pebbles.length}`);
-    this.push(scene.shake.x * k);
-    this.push(scene.shake.y * k);
-    this.push(scene.shakeAngle * 80 * k);
-    if (scene.isShaking && this.urgent === null) this.urgent = "stallShake";
 
     this.key = this.keyParts.join("|");
   }

@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_PACER, EPSILON_MAX, EPSILON_MIN, FramePacer, pacingEpsilon, type PacerSample } from "../../src/living/app/frame-pacer";
 import { Brain } from "../../src/living/behavior/brain";
+import { StallRoutine } from "../../src/living/behavior/stall-routine";
 import { Rng } from "../../src/living/core/random";
 import type { ResultId } from "../../src/living/jade/catalog";
-import type { ActorContext } from "../../src/living/motion/action-library";
 import { ActionRunner } from "../../src/living/motion/actions";
-import { businessScript, nextBusinessStep } from "../../src/living/motion/jade-actions";
+import { businessScript, nextBusinessStep, type StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { Compositor, type Frame, type View } from "../../src/living/render/compositor";
 import { SpriteStore, type Sprite } from "../../src/living/render/images";
+import { StallPainter } from "../../src/living/render/stall-painter";
 import { VisualSampler } from "../../src/living/render/visual-signature";
 import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
 import { LIVING_SPRITES } from "../../src/living/scene/assets";
@@ -175,7 +176,7 @@ function makeWorld(seed: number, result?: ResultId) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: -1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: ActorContext = { motor, scene, effects, rng };
+  const ctx: StallContext = { motor, stage: scene, effects, rng };
   return { scene, motor, effects, ctx, sprites };
 }
 
@@ -199,20 +200,21 @@ function runPaced(world: ReturnType<typeof makeWorld>, seconds: number, drive: (
   const canvas = new RecordingCanvas();
   canvas.width = VIEW.width;
   canvas.height = VIEW.height;
-  const compositor = new Compositor(canvas as unknown as HTMLCanvasElement, world.sprites);
-  const sampler = new VisualSampler();
+  const painter = new StallPainter();
+  const compositor = new Compositor(canvas as unknown as HTMLCanvasElement, world.sprites, painter);
+  const sampler = new VisualSampler(painter);
   const pacer = new FramePacer();
   const out: PacedRun = { ticks: 0, presents: 0, worst: 0, worstWhere: "", violations: [], byReason: {} };
   let shown: FrameRecord | null = null;
   let time = time0;
   // 预热一帧：画布状态（线帽等）会从上一帧带过来，第一帧之后才是稳定状态。
-  compositor.render(VIEW, { motor: world.motor, scene: world.scene, effects: world.effects, time, debug: false });
+  compositor.render(VIEW, { motor: world.motor, stage: world.scene, effects: world.effects, time, debug: false });
   canvas.context.take();
   for (let tick = 0; tick < seconds * 60; tick += 1) {
     drive(DT);
     drive(DT);
     time += 2 * DT;
-    const frame: Frame = { motor: world.motor, scene: world.scene, effects: world.effects, time, debug: false };
+    const frame: Frame<StallScene> = { motor: world.motor, stage: world.scene, effects: world.effects, time, debug: false };
     sampler.sample(frame, VIEW, { pointer: false, focus: false, style: "ink", boil: BOIL });
     const epsilon = pacingEpsilon(BOIL * world.motor.geometry.head.scale * VIEW.scale);
     const d = pacer.decide({
@@ -247,9 +249,9 @@ function runPaced(world: ReturnType<typeof makeWorld>, seconds: number, drive: (
 describe("visual signature: what the compositor draws is what the pacer sees", () => {
   it("is stable for an unchanged world and reacts to props, machines, particles and comic marks", () => {
     const world = makeWorld(3);
-    const frame = (): Frame => ({ motor: world.motor, scene: world.scene, effects: world.effects, time: 1, debug: false });
-    const a = new VisualSampler();
-    const b = new VisualSampler();
+    const frame = (): Frame<StallScene> => ({ motor: world.motor, stage: world.scene, effects: world.effects, time: 1, debug: false });
+    const a = new VisualSampler(new StallPainter());
+    const b = new VisualSampler(new StallPainter());
     const ctx = { pointer: false, focus: false, style: "ink", boil: BOIL };
     a.sample(frame(), VIEW, ctx);
     b.sample(frame(), VIEW, ctx);
@@ -288,8 +290,8 @@ describe("visual signature: what the compositor draws is what the pacer sees", (
     const step = (s: number): void => {
       for (let t = 0; t < s; t += DT) world.motor.step(DT);
     };
-    const sampler = new VisualSampler();
-    const frame = (): Frame => ({ motor: world.motor, scene: world.scene, effects: world.effects, time: 1, debug: false });
+    const sampler = new VisualSampler(new StallPainter());
+    const frame = (): Frame<StallScene> => ({ motor: world.motor, stage: world.scene, effects: world.effects, time: 1, debug: false });
     const ctx = { pointer: false, focus: false, style: "ink", boil: BOIL };
     world.motor.setExpression("happy");
     step(1);
@@ -306,14 +308,14 @@ describe("visual signature: what the compositor draws is what the pacer sees", (
 describe("paced presentation looks the same as 60 fps", () => {
   it("sitting still on the stool: far fewer presents, and every skipped frame is within ε of what 60 fps would show", { timeout: 60_000 }, () => {
     const world = makeWorld(20261213);
-    world.motor.seatAt(world.scene.stoolSeat());
-    const brain = new Brain(world.ctx);
+    world.motor.seatAt(world.scene.seat());
+    const brain = new Brain(world.ctx, new StallRoutine(world.ctx));
     brain.autonomy = false;
     const drive = (dt: number): void => {
       brain.update(dt, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
       world.motor.step(dt);
       world.scene.update(dt, world.motor);
-      world.effects.update(dt);
+      world.effects.update(dt, world.scene.bounds());
     };
     for (let t = 0; t < 1; t += DT) drive(DT);
     // 坐稳后看 20 秒：呼吸、晃腿、眨眼。
@@ -327,14 +329,14 @@ describe("paced presentation looks the same as 60 fps", () => {
 
   it("autonomous life from the stool (fidgets, bubbles, getting up for business): skipped frames are within ε", { timeout: 60_000 }, () => {
     const world = makeWorld(7);
-    world.motor.seatAt(world.scene.stoolSeat());
-    const brain = new Brain(world.ctx);
+    world.motor.seatAt(world.scene.seat());
+    const brain = new Brain(world.ctx, new StallRoutine(world.ctx));
     brain.autonomy = true;
     const drive = (dt: number): void => {
       brain.update(dt, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
       world.motor.step(dt);
       world.scene.update(dt, world.motor);
-      world.effects.update(dt);
+      world.effects.update(dt, world.scene.bounds());
     };
     const run = runPaced(world, 60, drive);
     expect(run.violations, run.worstWhere).toEqual([]);
@@ -360,7 +362,7 @@ describe("paced presentation looks the same as 60 fps", () => {
       runner.step(dt);
       world.motor.step(dt);
       world.scene.update(dt, world.motor);
-      world.effects.update(dt);
+      world.effects.update(dt, world.scene.bounds());
       if (!pending && !runner.busy) restocked = true;
     };
     let total: PacedRun = { ticks: 0, presents: 0, worst: 0, worstWhere: "", violations: [], byReason: {} };

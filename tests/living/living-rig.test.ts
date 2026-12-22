@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { Dyn1, SPRING } from "../../src/living/core/dynamics";
 import { distance, pointInPolygon, polygonArea, polylineLength } from "../../src/living/core/math";
 import { Rng } from "../../src/living/core/random";
-import { examineWithMagnifier, inspectWithFlashlight, type ActorContext } from "../../src/living/motion/action-library";
 import { ActionRunner, Coroutine, all, until, type Script } from "../../src/living/motion/actions";
 import { EXPRESSIONS, GESTURES, type ExpressionId } from "../../src/living/motion/expressions";
+import { examineWithMagnifier, inspectWithFlashlight, type StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { ARMS, BODY, EYES, GROUND_OFFSET, SIDES } from "../../src/living/rig/flork-model";
 import { solveHose } from "../../src/living/rig/limbs";
@@ -20,13 +20,13 @@ function makeWorld(seed = 7) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: ActorContext = { motor, scene, effects, rng };
+  const ctx: StallContext = { motor, stage: scene, effects, rng };
   const runner = new ActionRunner();
   const step = (): void => {
     runner.step(DT);
     motor.step(DT);
     scene.update(DT, motor);
-    effects.update(DT);
+    effects.update(DT, scene.bounds());
   };
   return { scene, motor, effects, ctx, runner, step };
 }
@@ -220,7 +220,7 @@ describe("motor", () => {
 });
 
 describe("actions are arrival-driven and keep contact by construction", () => {
-  function run(script: (ctx: ActorContext) => Script, seconds: number) {
+  function run(script: (ctx: StallContext) => Script, seconds: number) {
     const w = makeWorld();
     const log = { attachGap: [] as number[], maxHeldGap: 0, glowed: false, layerSwitchY: [] as number[], done: false };
     const holders = new Map<string, string | null>();

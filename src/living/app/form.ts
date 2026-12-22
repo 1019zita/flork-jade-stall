@@ -1,0 +1,27 @@
+import type { Brain } from "../behavior/brain";
+import type { Routine } from "../behavior/routine";
+import type { PanelHooks } from "../devtools/dev-panel";
+import type { ActorContext } from "../motion/action-library";
+import type { StagePainter } from "../render/stage-painter";
+import type { Stage } from "../scene/stage";
+
+/** 控制台里形态自己的那部分（摊位：营业流程、换料分支、配方）。 */
+export type FormPanel = Pick<PanelHooks, "business" | "onBranch" | "onRecipe">;
+
+/**
+ * 一个形态 = 场景 + 画法 + 本职工作（+ 控制台里它自己的部分）。
+ * 应用外壳只通过这里和形态打交道：A 形态是赌石摊（stall-form.ts），以后的 B 形态（程序员工位）照这个接口再写一份。
+ */
+export interface Form<S extends Stage = Stage> {
+  /** 用于记住场景在屏幕上的位置等（localStorage 键的一部分）。 */
+  readonly id: string;
+  readonly stage: S;
+  readonly painter: StagePainter<S>;
+  /** 这个形态的本职工作（大脑空闲时推进）。 */
+  routine(ctx: ActorContext<S>): Routine;
+  panel(brain: Brain): FormPanel;
+  /** 调试读数：工作进度（可以多行）。 */
+  status(): string;
+  /** 工作进度的一个词（`advance()` 的状态行）。 */
+  phase(): string;
+}

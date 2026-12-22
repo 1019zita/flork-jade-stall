@@ -1,6 +1,6 @@
 import { SPRING } from "../core/dynamics";
 import { add, clamp, fromAngle, smoothstep } from "../core/math";
-import { LAYOUT, RAMP, TABLE, type SpinRecovery } from "../scene/stall-scene";
+import type { SpinRecovery } from "../scene/stage";
 import { cleanup, holdLocal, type ActorContext } from "./action-library";
 import { until, type Script } from "./actions";
 
@@ -22,13 +22,13 @@ function* beat(state: SpinRecovery, phase: SpinRecovery["phase"], seconds: numbe
 }
 
 export function* recoverFromSpin(ctx: ActorContext, state: SpinRecovery): Script {
-  const { motor, scene } = ctx;
+  const { motor, stage } = ctx;
   const { x } = motor.root;
   const room = 105 * motor.scale;
   const margin = 40 * motor.scale;
   // 紧靠屏幕边缘时向内转，给弯腰和抛物线留够空间。
-  const dir = scene.screen && x - scene.screen.left < room ? 1
-    : scene.screen && scene.screen.right - x < room ? -1 : motor.mirror;
+  const dir = stage.screen && x - stage.screen.left < room ? 1
+    : stage.screen && stage.screen.right - x < room ? -1 : motor.mirror;
   const bend = (lean: number, nod: number, crouch: number): void => {
     motor.override("lean", lean * dir);
     motor.override("headTilt", nod * dir);
@@ -39,8 +39,8 @@ export function* recoverFromSpin(ctx: ActorContext, state: SpinRecovery): Script
     motor.lookAt(null);
     motor.lockFacing(dir);
     motor.setExpression("dizzy");
-    if (scene.screen) {
-      const safeX = clamp(x, scene.screen.left + margin, scene.screen.right - margin);
+    if (stage.screen) {
+      const safeX = clamp(x, stage.screen.left + margin, stage.screen.right - margin);
       if (Math.abs(x - safeX) > 1) motor.walkTo(safeX);
     }
     yield* beat(state, "dizzy", 0.56, (t) => {
@@ -100,21 +100,20 @@ export function* recoverFromSpin(ctx: ActorContext, state: SpinRecovery): Script
     motor.clearOverrides();
     motor.lockFacing(null);
 
-    // 落在桌前时先绕到离自己近的桌角，避免刚擦完嘴就穿过桌布。
-    const left = LAYOUT.minX - RAMP;
-    const right = LAYOUT.maxX + RAMP;
-    if (scene.screen && motor.root.x > left && motor.root.x < right) {
+    // 落在前景（摊位的桌子）前面时先绕到离自己近的那头，避免刚擦完嘴就穿过桌布。
+    const { left, right, mid } = stage.frontBlock;
+    if (stage.screen && motor.root.x > left && motor.root.x < right) {
       state.phase = "return";
       state.age = 0;
-      const exit = clamp(motor.root.x < TABLE.centerX ? left : right, scene.screen.left + margin, scene.screen.right - margin);
+      const exit = clamp(motor.root.x < mid ? left : right, stage.screen.left + margin, stage.screen.right - margin);
       motor.pace = 1.7;
       motor.walkTo(exit);
       yield* until(() => !motor.walking || Math.abs(motor.root.x - exit) < 4, 3);
-      // 摊位贴边时没有空间绕完整段坡，在可见的桌角走回后排。
+      // 场景贴边时没有空间绕完整段坡，在看得见的那头走回后排。
       yield* beat(state, "return", 0.34, (t) => { state.back = smoothstep(0, 0.34, t); });
     }
   } finally {
-    scene.spinRecovery = null;
+    stage.spinRecovery = null;
     motor.pace = 1;
     cleanup(ctx);
   }

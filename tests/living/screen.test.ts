@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Brain } from "../../src/living/behavior/brain";
+import { StallRoutine } from "../../src/living/behavior/stall-routine";
 import { Rng } from "../../src/living/core/random";
-import type { ActorContext } from "../../src/living/motion/action-library";
+import type { StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { GROUND_OFFSET, SIDES } from "../../src/living/rig/flork-model";
 import { Effects } from "../../src/living/scene/effects";
@@ -17,15 +18,15 @@ function makeWorld(seed = 3, screen = true) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: ActorContext = { motor, scene, effects, rng };
-  const brain = new Brain(ctx);
+  const ctx: StallContext = { motor, stage: scene, effects, rng };
+  const brain = new Brain(ctx, new StallRoutine(ctx));
   motor.events.landed = (impact) => brain.landed(impact);
   const step = (seconds: number, withBrain = true): void => {
     for (let t = 0; t < seconds; t += DT) {
       if (withBrain) brain.update(DT, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
       motor.step(DT);
       scene.update(DT, motor);
-      effects.update(DT);
+      effects.update(DT, scene.bounds());
     }
   };
   return { scene, motor, brain, step };
@@ -89,7 +90,7 @@ describe("full-screen world: screen floor, ramp and walls", () => {
     for (let t = 0; t < 4 && motor.mode !== "ground"; t += DT) w.step(DT);
     expect(motor.mode).toBe("ground");
     landedX = motor.root.x;
-    expect(scene.atStall(landedX)).toBe(false);
+    expect(scene.atHome(landedX)).toBe(false);
     expect(motor.root.y).toBeCloseTo(FRONT_FLOOR_Y - GROUND_OFFSET, 0);
     // 走回去：脚始终踩在脚下的地面上（屏幕地面 → 坡 → 后排）。
     let home = -1;
@@ -99,7 +100,7 @@ describe("full-screen world: screen floor, ramp and walls", () => {
         const foot = motor.pose.feet[side];
         expect(foot.y).toBeLessThanOrEqual(scene.floorAt(foot.x) + 0.01);
       }
-      if (scene.atStall(motor.root.x)) {
+      if (scene.atHome(motor.root.x)) {
         home = t;
         break;
       }

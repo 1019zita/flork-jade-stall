@@ -3,9 +3,8 @@ import { Rng } from "../../src/living/core/random";
 import { RECIPE_IDS, RECIPES, RESULT_IDS, RESULTS, type RecipeId, type ResultId } from "../../src/living/jade/catalog";
 import { area, splitPolygon, type Polygon } from "../../src/living/jade/geometry";
 import { appraise, createStone, interiorAt, readWindow } from "../../src/living/jade/material";
-import type { ActorContext } from "../../src/living/motion/action-library";
 import { ActionRunner, type Script } from "../../src/living/motion/actions";
-import { businessScript, craftStep, cutStone, grindWindow, nextBusinessStep, restock } from "../../src/living/motion/jade-actions";
+import { businessScript, craftStep, cutStone, grindWindow, nextBusinessStep, restock, type StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
 import { Effects } from "../../src/living/scene/effects";
@@ -22,7 +21,7 @@ function makeShop(result: ResultId, seed = 11) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: ActorContext = { motor, scene, effects, rng };
+  const ctx: StallContext = { motor, stage: scene, effects, rng };
   const runner = new ActionRunner();
   /** 单步时检查的不变量：工件不离开世界；返回违例描述（无则 null）。 */
   const violation = (): string | null => {
@@ -42,7 +41,7 @@ function makeShop(result: ResultId, seed = 11) {
       runner.step(DT);
       motor.step(DT);
       scene.update(DT, motor);
-      effects.update(DT);
+      effects.update(DT, scene.bounds());
       t += DT;
       const v = violation();
       if (v) throw new Error(`${name}: ${v}`);
@@ -112,7 +111,7 @@ describe("jade material: one sampling decides everything", () => {
 });
 
 /** 给已有世界造一个“跑完一个动作”的函数（打断测试用）。 */
-function makeShopRunner(scene: StallScene, ctx: ActorContext) {
+function makeShopRunner(scene: StallScene, ctx: StallContext) {
   const runner = new ActionRunner();
   return (name: string, script: Script, limit = 120): number => {
     runner.play(name, script, 0);
@@ -121,7 +120,7 @@ function makeShopRunner(scene: StallScene, ctx: ActorContext) {
       runner.step(DT);
       ctx.motor.step(DT);
       scene.update(DT, ctx.motor);
-      ctx.effects.update(DT);
+      ctx.effects.update(DT, scene.bounds());
       t += DT;
     }
     return t;
@@ -227,7 +226,7 @@ describe("business actions run headless with the real motor and props", () => {
       runner.step(DT);
       motor.step(DT);
       scene.update(DT, motor);
-      ctx.effects.update(DT);
+      ctx.effects.update(DT, scene.bounds());
       t += DT;
       if (cutter.holder === "R" && prevHolder === null && cutter.stowed) {
         grabs += 1;
@@ -259,7 +258,7 @@ describe("business actions run headless with the real motor and props", () => {
         runner.step(DT);
         motor.step(DT);
         scene.update(DT, motor);
-        effects.update(DT);
+        effects.update(DT, scene.bounds());
         t += DT;
       }
       expect(scene.work.stage, "the split happened before the interruption").toBe("cut");
@@ -295,7 +294,7 @@ describe("business actions run headless with the real motor and props", () => {
   }, 60_000);
 
   it("stowing cutter, tray/product, and scrap under the table never flashes in front of the tablecloth", () => {
-    const checkNoFlash = (scene: StallScene, ctx: ActorContext, name: string, script: Script): void => {
+    const checkNoFlash = (scene: StallScene, ctx: StallContext, name: string, script: Script): void => {
       const runner = new ActionRunner();
       runner.play(name, script, 0);
       let t = 0;
@@ -303,7 +302,7 @@ describe("business actions run headless with the real motor and props", () => {
         runner.step(DT);
         ctx.motor.step(DT);
         scene.update(DT, ctx.motor);
-        ctx.effects.update(DT);
+        ctx.effects.update(DT, scene.bounds());
         t += DT;
         for (const p of scene.allProps()) {
           const flashed = !p.holder && !p.stowed && !p.gone && p.rest.y > LAYOUT.frontEdgeY;

@@ -4,15 +4,17 @@ import type { CharacterMotor, MotorEnvironment } from "../motion/motor";
 import { ARMS, SIDES, type Side } from "../rig/flork-model";
 import { spriteHit, type SpriteStore } from "../render/images";
 import type { RecipeId, ResultId } from "../jade/catalog";
-import { createStone, type WindowVerdict } from "../jade/material";
+import { createStone, type JadeStone, type WindowVerdict } from "../jade/material";
 import { JadePiece } from "../jade/piece";
 import { Prop, type Box, type PropSpec, type ToolId } from "./props";
+import type { ActorHit, FrontBlock, ScreenBounds, SpinRecovery, Stage, StageFrame, StageHit, StageHome } from "./stage";
 
 /**
  * 摊位场景布局（世界单位 = 母版 SVG 单位）。
  *
  * 旧方案里每个状态都要单独校准“角色站哪、桌子在哪、道具在哪”，坐标散落在几十个常量里；
  * 这里只有一份布局：角色、桌子、道具都在同一个世界坐标系里，动作只引用语义点（石头、手电、桌沿）。
+ * 摊位是 Stage 接口（./stage.ts）的一个实现；通用模块只通过那个接口和它打交道。
  */
 export const WORLD = { width: 292, height: 269 } as const;
 
@@ -42,25 +44,8 @@ export const STALL_SPAN = { x0: 22, x1: 292 } as const;
 /** 摊位后排与前排地面之间的过渡坡宽度：从屏幕地面走回摊位就是沿这段坡“走进”桌子后面。 */
 export const RAMP = 24;
 
-/**
- * 屏幕（窗口可见范围）在世界坐标里的位置：全屏时由应用按窗口设置。
- * 未设置时就是旧的“摊位小窗”：地面处处是后排，活动范围只在摊位内。
- */
-export interface ScreenBounds {
-  left: number;
-  right: number;
-  top: number;
-  /** 屏幕地面（工作区底边）的世界 y。 */
-  floor: number;
-}
-
-/** 被巨石震飞后落在摊位前排，擦完嘴再从侧面绕回去。 */
-export interface SpinRecovery {
-  phase: "air" | "dizzy" | "brace" | "rainbow" | "wipe" | "recover" | "return";
-  age: number;
-  /** 从桌前回到正常行走平面的进度，0 在前排，1 在原来的地面。 */
-  back?: number;
-}
+/** 没有全屏时（旧的摊位小窗）角色和特效所在的范围：地面是前排地面。 */
+const STALL_WINDOW: ScreenBounds = { left: 0, right: WORLD.width, top: 0, floor: FRONT_FLOOR_Y };
 
 export const LAYOUT = {
   /** 桌面后沿（不透明区域的最高处）：它之上的东西不会被桌子挡住。 */
@@ -103,6 +88,15 @@ export const LAYOUT = {
   /** 桌下货架（手要伸到桌布后面）。 */
   shelfY: 184,
 } as const;
+
+/** 摊位在屏幕上怎么摆：前排地面贴着任务栏上沿；屏幕太矮时按 190 个单位高缩小。 */
+const STALL_FRAME: StageFrame = { x0: STALL_SPAN.x0, x1: STALL_SPAN.x1, floor: FRONT_FLOOR_Y, fitHeight: 190, headroom: LAYOUT.backEdgeY - 80 };
+
+/** 老板的家：桌子后面那一排，面朝桌子左边站着。 */
+const STALL_HOME: StageHome = { x: LAYOUT.homeX, floorY: LAYOUT.floorY, facing: -1, minX: LAYOUT.minX, maxX: LAYOUT.maxX };
+
+/** 桌子连同两头的坡挡住的前排：落在桌前要先绕到离自己近的桌角。 */
+const STALL_FRONT_BLOCK: FrontBlock = { left: LAYOUT.minX - RAMP, right: LAYOUT.maxX + RAMP, mid: TABLE.centerX };
 
 /** 当前这块料走到了哪一步（营业循环据此决定下一步做什么）。 */
 export type WorkStage = "raw" | "inspected" | "windowed" | "cut" | "shown";
@@ -243,7 +237,11 @@ export interface Beam {
   halfAngle: number;
 }
 
-export class StallScene {
+/** 赌石摊（A 形态）的场景：桌子、凳子、招牌、工具、玉料工件，以及营业进度。 */
+export class StallScene implements Stage {
+  readonly frame = STALL_FRAME;
+  readonly home = STALL_HOME;
+  readonly frontBlock = STALL_FRONT_BLOCK;
   readonly props: Record<ToolId, Prop>;
   /** 桌上（和手里）的玉料工件。 */
   readonly pieces: JadePiece[] = [];
@@ -317,9 +315,34 @@ export class StallScene {
     for (const p of [...this.pieces]) this.removePiece(p);
   }
 
+  /** 动作收尾：工件不再被挤压、打磨、切割，摘掉手套。 */
+  resetAfterAction(): void {
+    for (const piece of this.pieces) {
+      piece.squeeze = 1;
+      piece.grinding = null;
+      piece.cutting = null;
+    }
+    this.gloved.L = false;
+    this.gloved.R = false;
+  }
+
+  /** 举在头顶的料：气泡要让开它。 */
+  bubbleObstacle(): Box | undefined {
+    return this.stone?.held ? this.stone.worldBox() : undefined;
+  }
+
+  /** 彩蛋巨石和甩出来的石子都用手头这块原石的料。 */
+  boulderSource(): JadeStone | undefined {
+    return this.stone?.stone;
+  }
+
   /** 全屏时的屏幕范围（世界坐标）；null = 只有摊位那么大的旧窗口。 */
   screen: ScreenBounds | null = null;
   spinRecovery: SpinRecovery | null = null;
+
+  bounds(): ScreenBounds {
+    return this.screen ?? STALL_WINDOW;
+  }
 
   /**
    * x 处的地面：摊位范围内是桌子后排；摊位以外是屏幕地面（前排），两者之间是一段平滑的坡。
@@ -333,7 +356,7 @@ export class StallScene {
   }
 
   /** 人在摊位上（桌子后面那一排），而不是被扔到了屏幕别处。 */
-  atStall(x: number): boolean {
+  atHome(x: number): boolean {
     return x >= LAYOUT.minX - 1 && x <= LAYOUT.maxX + 1;
   }
 
@@ -454,7 +477,7 @@ export class StallScene {
   }
 
   /** 朝远离落点的方向摇晃。重物跃起较低，轻工具滞空更久。 */
-  joltStall(impactX: number, strength = 1): void {
+  jolt(impactX: number, strength = 1): void {
     const sign = impactX < TABLE.centerX ? 1 : -1;
     this.shakeOffset.kick({ x: sign * 310 * strength, y: -265 * strength });
     this.shakeTilt.kick(sign * 2.05 * strength);
@@ -538,7 +561,7 @@ export class StallScene {
   }
 
   /** 凳面中心的世界坐标：坐下时身体底边中点（root）落在这里。 */
-  stoolSeat(): Vec2 {
+  seat(): Vec2 {
     const s = LAYOUT.stool;
     return { x: s.at.x + (s.seat.x - s.base.x) * s.scale, y: s.at.y + (s.seat.y - s.base.y) * s.scale };
   }
@@ -555,5 +578,25 @@ export class StallScene {
     if (!sprite) return false;
     const s = LAYOUT.sign;
     return spriteHit(sprite, (p.x - s.at.x) / s.scale + s.base.x, (p.y - s.at.y) / s.scale + s.base.y, pad / s.scale);
+  }
+
+  /** 摊位前的小招牌是控制台的隐藏入口。 */
+  hitPanelEntry(p: Vec2): boolean {
+    return this.hitSign(p, 0);
+  }
+
+  /**
+   * 按画的顺序从前往后：震飞恢复时角色在最前；伸到桌面上的手；桌上的东西、桌子、招牌；角色；身后的凳子。
+   * 点中场景（桌子、招牌、凳子、桌上的东西）可以按住左右拖动整个摊位。
+   */
+  pick(p: Vec2, pad: number, actor: ActorHit): StageHit {
+    if (this.spinRecovery && actor.body(p, pad)) return "actor";
+    for (const side of SIDES) {
+      if (this.handOver[side] && actor.arm(side, p, pad)) return "actor";
+    }
+    if (this.hitProp(p, pad) || this.hitTable(p, pad) || this.hitSign(p, pad)) return "stage";
+    if (actor.body(p, pad)) return "actor";
+    if (this.hitStool(p, pad)) return "stage";
+    return "none";
   }
 }

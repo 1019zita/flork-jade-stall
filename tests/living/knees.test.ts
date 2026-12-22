@@ -69,7 +69,7 @@ describe("knees bend toward the mouth, like a person's", () => {
 
     it(`hopping onto the stool and sitting (facing ${facing})`, () => {
       const { scene, motor, step } = makeWorld(facing);
-      const seat = scene.stoolSeat();
+      const seat = scene.seat();
       motor.walkTo(seat.x - 13);
       step(4);
       const counts = { bent: 0, good: 0 };

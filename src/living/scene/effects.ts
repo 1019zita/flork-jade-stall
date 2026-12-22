@@ -7,7 +7,7 @@ import type { CharacterMotor } from "../motion/motor";
 import type { Prop } from "./props";
 import type { SpriteKey } from "./assets";
 import type { BubbleSprite, BubbleText } from "./bubble-art";
-import type { ScreenBounds } from "./stall-scene";
+import type { ScreenBounds } from "./stage";
 
 export interface Bubble {
   /** 贴图气泡或手写文字气泡。 */
@@ -80,7 +80,6 @@ export type Pebble = {
 
 export const MAX_PEBBLES = 160;
 const PEBBLE_GRAVITY = 620;
-const DEFAULT_PEBBLE_BOUNDS: ScreenBounds = { left: 0, right: 292, top: 0, floor: 235.18 };
 const PEBBLE_PALETTES: readonly PebblePalette[] = [
   { base: [150, 148, 140], light: [198, 196, 188], dark: [104, 102, 97] },
   { base: [186, 160, 116], light: [224, 206, 162], dark: [138, 114, 80] },
@@ -364,7 +363,7 @@ export class Effects {
    * 隐藏彩蛋：角色被拖到桌下/底边疯狂旋转时，10 秒内石子越掉越多直到大量倾泻，
    * 并在第 10 秒甩出一颗与角色等大的超大石头砸向屏幕边框。返回本帧是否刚发射巨石。
    */
-  updateWildSpin(dt: number, motor: CharacterMotor, screen?: ScreenBounds | null, stone?: JadeStone): boolean {
+  updateWildSpin(dt: number, motor: CharacterMotor, bounds: ScreenBounds, stone?: JadeStone): boolean {
     if (motor.mode !== "held" || this.boulderLaunched) {
       this.wildSpinGrace = 0;
       this.wildSpinTime = Math.max(0, this.wildSpinTime - dt * 3);
@@ -410,7 +409,7 @@ export class Effects {
     if (this.wildSpinTime >= 10) {
       this.boulderLaunched = true;
       this.wildPourAcc = 0;
-      this.launchGiantBoulder(motor, screen ?? DEFAULT_PEBBLE_BOUNDS, stone ?? createStone(Math.floor(this.rng.range(1, 1e7))));
+      this.launchGiantBoulder(motor, bounds, stone ?? createStone(Math.floor(this.rng.range(1, 1e7))));
       return true;
     }
     return false;
@@ -537,7 +536,8 @@ export class Effects {
     }
   }
 
-  update(dt: number, screen?: ScreenBounds | null): void {
+  /** `bounds`：石子在其中弹跳的世界范围（全屏时是屏幕，否则是场景自己的小窗，见 Stage.bounds）。 */
+  update(dt: number, bounds: ScreenBounds): void {
     const bubble = this.bubble;
     if (bubble) {
       bubble.age += dt;
@@ -557,7 +557,7 @@ export class Effects {
       p.size = Math.max(1, p.size + p.grow * dt);
       if (p.age >= p.life) this.particles.splice(i, 1);
     }
-    const b = screen ?? DEFAULT_PEBBLE_BOUNDS;
+    const b = bounds;
     for (let i = this.pebbles.length - 1; i >= 0; i -= 1) {
       const p = this.pebbles[i];
       p.age += dt;

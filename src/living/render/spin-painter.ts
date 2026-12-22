@@ -1,7 +1,7 @@
 import { clamp01, mix, smoothstep, TAU, type Vec2 } from "../core/math";
 import { rainbowFlow } from "../motion/spin-recovery";
 import type { CharacterGeometry, HeadFrame } from "../rig/solve";
-import type { SpinRecovery } from "../scene/stall-scene";
+import type { SpinRecovery } from "../scene/stage";
 
 const COLORS = ["#ff6475", "#ffac50", "#ffe663", "#73dc97", "#56d9ee", "#6c9eff", "#b895fa"];
 const TRAVEL = 0.22;

@@ -1,22 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
 import { Brain } from "../../src/living/behavior/brain";
+import { StallRoutine } from "../../src/living/behavior/stall-routine";
 import { distance, pointInPolygon } from "../../src/living/core/math";
 import { Rng } from "../../src/living/core/random";
-import { landed, type ActorContext } from "../../src/living/motion/action-library";
+import { landed } from "../../src/living/motion/action-library";
 import { ActionRunner } from "../../src/living/motion/actions";
 import { EXPRESSIONS } from "../../src/living/motion/expressions";
+import type { StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { rainbowFlow } from "../../src/living/motion/spin-recovery";
 import { Compositor, type Frame, type View } from "../../src/living/render/compositor";
 import { SpriteStore } from "../../src/living/render/images";
 import { MarksPainter } from "../../src/living/render/marks-painter";
+import { StallPainter } from "../../src/living/render/stall-painter";
 import { VisualSampler } from "../../src/living/render/visual-signature";
 import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
 import { restPose } from "../../src/living/rig/pose";
 import { solveCharacter } from "../../src/living/rig/solve";
 import { DETAIL_BUBBLES, ICON_BUBBLES, placeBubble, WORD_BUBBLES } from "../../src/living/scene/bubble-art";
 import { Effects } from "../../src/living/scene/effects";
-import { FRONT_FLOOR_Y, LAYOUT, StallScene, type ScreenBounds } from "../../src/living/scene/stall-scene";
+import type { ScreenBounds } from "../../src/living/scene/stage";
+import { FRONT_FLOOR_Y, LAYOUT, StallScene } from "../../src/living/scene/stall-scene";
 import { RecordingCanvas, type OpRecord } from "./support/recording-canvas";
 
 const DT = 1 / 120;
@@ -28,18 +32,18 @@ function makeWorld(seed = 9) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: ActorContext = { motor, scene, effects, rng };
-  const brain = new Brain(ctx);
+  const ctx: StallContext = { motor, stage: scene, effects, rng };
+  const brain = new Brain(ctx, new StallRoutine(ctx));
   const step = (seconds = DT): void => {
     const n = Math.max(1, Math.round(seconds / DT));
     for (let i = 0; i < n; i += 1) {
       brain.update(DT, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
       motor.step(DT);
       scene.update(DT, motor);
-      effects.update(DT, scene.screen);
+      effects.update(DT, scene.bounds());
     }
   };
-  return { scene, motor, effects, ctx, brain, step };
+  return { scene, stage: scene, motor, effects, ctx, brain, step };
 }
 
 function opBounds(ops: OpRecord[]): { x0: number; y0: number; x1: number; y1: number } {
@@ -130,10 +134,10 @@ describe("pebbles when picked up and swung", () => {
     try {
       const w = makeWorld(4);
       const canvas = new RecordingCanvas();
-      const compositor = new Compositor(canvas as unknown as HTMLCanvasElement, new SpriteStore());
-      const sampler = new VisualSampler();
+      const compositor = new Compositor(canvas as unknown as HTMLCanvasElement, new SpriteStore(), new StallPainter());
+      const sampler = new VisualSampler(new StallPainter());
       const view: View = { scale: 2.6, ox: 480, oy: 420, dpr: 1, width: 1200, height: 700 };
-      const frame = (): Frame => ({ motor: w.motor, scene: w.scene, effects: w.effects, time: 1, debug: false });
+      const frame = (): Frame<StallScene> => ({ motor: w.motor, stage: w.scene, effects: w.effects, time: 1, debug: false });
       const ctx = { pointer: false, focus: false, style: "ink", boil: 0.16 };
 
       sampler.sample(frame(), view, ctx);
@@ -271,7 +275,7 @@ describe("pebbles when picked up and swung", () => {
     w.step(8);
     expect(w.scene.spinRecovery).toBeNull();
     expect(w.motor.mode).toBe("ground");
-    expect(w.scene.atStall(w.motor.root.x)).toBe(true);
+    expect(w.scene.atHome(w.motor.root.x)).toBe(true);
     expect(w.scene.isShaking).toBe(false);
     expect(flashlight.resting).toBe(true);
     expect(stone.resting).toBe(true);
@@ -304,7 +308,7 @@ describe("pebbles when picked up and swung", () => {
     vi.stubGlobal("ImageData", class {});
     try {
       const canvas = new RecordingCanvas();
-      const compositor = new Compositor(canvas as unknown as HTMLCanvasElement, new SpriteStore());
+      const compositor = new Compositor(canvas as unknown as HTMLCanvasElement, new SpriteStore(), new StallPainter());
       const view = { scale: 1, ox: 400, oy: 0, dpr: 1, width: 800, height: 400 };
       const texture = vi.spyOn(compositor.jade, "texture");
       for (const [angle, squash, remaining] of [[0, 0.72, 3], [1.32, 0, 2], [2.6, 0, 0.25]]) {
@@ -389,8 +393,8 @@ describe("spin-only recovery", () => {
     vi.stubGlobal("ImageData", class {});
     try {
       const canvas = new RecordingCanvas();
-      const compositor = new Compositor(canvas as unknown as HTMLCanvasElement, new SpriteStore());
-      const sampler = new VisualSampler();
+      const compositor = new Compositor(canvas as unknown as HTMLCanvasElement, new SpriteStore(), new StallPainter());
+      const sampler = new VisualSampler(new StallPainter());
       const view = { scale: 1, ox: 0, oy: 0, dpr: 1, width: 800, height: 400 };
       const frame = { ...w, time: 1.55, debug: false };
       sampler.sample(frame, view, { pointer: false, focus: false, style: "ink", boil: 0.16 });
@@ -458,7 +462,7 @@ describe("anger (💢) and sweat (💧) marks never overlap", () => {
       runner.step(DT);
       w.motor.step(DT);
       w.scene.update(DT, w.motor);
-      w.effects.update(DT, w.scene.screen);
+      w.effects.update(DT, w.scene.bounds());
       const m = w.motor.markValues();
       if (m.anger > 0.05 && m.sweat > 0.05) {
         maxOverlap = Math.max(maxOverlap, Math.min(m.anger, m.sweat));

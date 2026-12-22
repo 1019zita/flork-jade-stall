@@ -1,0 +1,58 @@
+import { StallRoutine } from "../behavior/stall-routine";
+import { RECIPES, RESULT_IDS, type ResultId } from "../jade/catalog";
+import { StallPainter } from "../render/stall-painter";
+import { LAYOUT, StallScene } from "../scene/stall-scene";
+import type { Form } from "./form";
+
+/**
+ * A 形态：赌石摊。`?stone=<结果分支>` 让第一块料（以及之后进的料）固定走某个分支。
+ */
+export function stallForm(seed: number, params: URLSearchParams): Form<StallScene> {
+  const stage = new StallScene(seed);
+  const forced = params.get("stone");
+  if (forced && (RESULT_IDS as readonly string[]).includes(forced)) {
+    stage.forced = forced as ResultId;
+    stage.clearPieces();
+    stage.newStone(LAYOUT.stoneHome);
+  }
+  const current = () => stage.stone ?? stage.pieces.find((p) => !p.gone) ?? null;
+  return {
+    id: "stall",
+    stage,
+    painter: new StallPainter(),
+    routine: (ctx) => new StallRoutine(ctx),
+    panel: (brain) => ({
+      business: () => {
+        const stone = current();
+        return {
+          stone: stone ? stone.stone.result.id : null,
+          stage: stage.work.stage,
+          recipe: stage.work.recipe,
+          stageIndex: stage.work.stageIndex,
+          forced: stage.forced,
+          forcedRecipe: stage.forcedRecipe,
+        };
+      },
+      // 换一块料：之后进货固定成这个结果分支（null = 随机），Flork 立刻去换。
+      onBranch: (id) => {
+        stage.forced = id;
+        stage.forcedRecipe = null;
+        brain.perform("jadeRestock");
+      },
+      // 指定做成什么：桌上这块还没开始加工就按新的来，否则从下一块开始。
+      onRecipe: (id) => {
+        stage.forcedRecipe = id;
+        if (stage.work.stage === "cut" && stage.work.stageIndex === 0) stage.work.recipe = null;
+      },
+    }),
+    // 营业状态：这块料是什么、走到哪一步、按哪个配方做到第几道。
+    status: () => {
+      const w = stage.work;
+      const stone = current();
+      const result = stone ? `${stone.stone.result.name}(${stone.stone.result.id})` : "—";
+      const recipe = w.recipe ? `  ${RECIPES[w.recipe].name} ${w.stageIndex}/${RECIPES[w.recipe].stages.length}` : "";
+      return `料 ${result}\n营业 ${w.stage}  把握 ${w.hunch.toFixed(2)}${w.windows.length ? `  窗 ${w.windows.join(",")}` : ""}${recipe}`;
+    },
+    phase: () => stage.work.stage,
+  };
+}

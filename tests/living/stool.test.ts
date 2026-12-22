@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Rng } from "../../src/living/core/random";
 import { Brain } from "../../src/living/behavior/brain";
-import type { ActorContext } from "../../src/living/motion/action-library";
+import { StallRoutine } from "../../src/living/behavior/stall-routine";
+import type { StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { GROUND_OFFSET, SIDES } from "../../src/living/rig/flork-model";
 import { Effects } from "../../src/living/scene/effects";
@@ -14,13 +15,13 @@ function makeWorld(seed = 5) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: ActorContext = { motor, scene, effects, rng };
+  const ctx: StallContext = { motor, stage: scene, effects, rng };
   const step = (seconds: number, brain?: Brain): void => {
     for (let t = 0; t < seconds; t += DT) {
       brain?.update(DT, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
       motor.step(DT);
       scene.update(DT, motor);
-      effects.update(DT);
+      effects.update(DT, scene.bounds());
     }
   };
   return { scene, motor, ctx, step };
@@ -29,7 +30,7 @@ function makeWorld(seed = 5) {
 describe("stool: sitting and waiting for customers", () => {
   it("hops onto the seat, sits with the body bottom on the seat and the feet off the floor", () => {
     const { scene, motor, step } = makeWorld();
-    const seat = scene.stoolSeat();
+    const seat = scene.seat();
     motor.walkTo(seat.x - 13);
     step(4);
     motor.sitOn(seat);
@@ -48,7 +49,7 @@ describe("stool: sitting and waiting for customers", () => {
 
   it("walking from the stool first hops down, then walks there", () => {
     const { scene, motor, step } = makeWorld();
-    motor.seatAt(scene.stoolSeat());
+    motor.seatAt(scene.seat());
     step(0.5);
     motor.walkTo(LAYOUT.homeX);
     expect(motor.walking).toBe(true);
@@ -63,7 +64,7 @@ describe("stool: sitting and waiting for customers", () => {
 
   it("being picked up lifts it off the stool", () => {
     const { scene, motor, step } = makeWorld();
-    motor.seatAt(scene.stoolSeat());
+    motor.seatAt(scene.seat());
     step(0.3);
     motor.grab(motor.geometry.head.top);
     expect(motor.sitting).toBe(false);
@@ -77,8 +78,8 @@ describe("stool: sitting and waiting for customers", () => {
 
   it("the brain opens the stall sitting, gets up to work, and goes back to the stool to wait after restocking", () => {
     const { scene, motor, ctx, step } = makeWorld(9);
-    motor.seatAt(scene.stoolSeat());
-    const brain = new Brain(ctx);
+    motor.seatAt(scene.seat());
+    const brain = new Brain(ctx, new StallRoutine(ctx));
     let firstWork = -1;
     let t = 0;
     const tick = 0.25;

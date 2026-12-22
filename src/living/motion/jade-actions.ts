@@ -8,6 +8,8 @@
  * - 加工：按配方逐道工序推进成品状态；取料位置挑切面上颜色最好的地方，成品颜色就是那一块的颜色。
  *   废石走清扫分支，裂料走敲解挑拣分支。每道工序完成才记账，被打断后从断点接着做。
  *
+ * 另有两个和营业无关、但离不开摊位上工具的小动作：打灯瞄一眼、拿放大镜瞧瞧（大脑空闲时抽到）。
+ *
  * 脚本只“下目标、等条件”：手去哪、道具指向哪、工件的哪个状态量往哪推，从不逐帧写坐标。
  */
 import { SPRING, type SpringSpec } from "../core/dynamics";
@@ -18,11 +20,14 @@ import { appraise, chooseRecipe, interiorAt, mixRGB, readWindow, rgbString, skin
 import { JadePiece, type GroundWindow, type Mark } from "../jade/piece";
 import { productShape } from "../jade/products";
 import type { Prop } from "../scene/props";
-import { CUTTER_ON_TABLE, LAYOUT } from "../scene/stall-scene";
+import { CUTTER_ON_TABLE, LAYOUT, type StallScene } from "../scene/stall-scene";
 import { until, type Script, type Wait } from "./actions";
 import { cleanup, expr, grab, holdLocal, place, reach, walkTo, type ActorContext } from "./action-library";
 
 type Check = Generator<Wait, boolean, number>;
+
+/** 摊位上的动作接触到的一切：场景是赌石摊本身（工具、工件、营业进度）。 */
+export type StallContext = ActorContext<StallScene>;
 
 // ---------------------------------------------------------------------------
 // 布局（只在这里出现一次）
@@ -57,11 +62,11 @@ function* tween(seconds: number, apply: (t: number, dt: number) => void): Script
 const ease = (t: number): number => t * t * (3 - 2 * t);
 
 /** 只是等待，但视线一直跟着一个会动的点。 */
-function* watch(ctx: ActorContext, at: () => Vec2, seconds: number): Script {
+function* watch(ctx: StallContext, at: () => Vec2, seconds: number): Script {
   yield* tween(seconds, () => ctx.motor.lookAt(at()));
 }
 
-function crouch(ctx: ActorContext, depth: number | null): void {
+function crouch(ctx: StallContext, depth: number | null): void {
   ctx.motor.override("crouch", depth);
 }
 
@@ -94,8 +99,8 @@ function pointAlong(pts: readonly Vec2[], t: number): Vec2 {
 const closed = (poly: readonly Vec2[]): Vec2[] => [...poly, poly[0]];
 
 /** 收尾：通用收尾 + 营业道具的善后（被打断时同样执行）。 */
-function jadeCleanup(ctx: ActorContext): void {
-  const { scene } = ctx;
+function jadeCleanup(ctx: StallContext): void {
+  const { stage: scene } = ctx;
   cleanup(ctx);
   // 搬到一半被打断的桌下道具与工件：静止位置还在货架上的，就让它回到桌布后面。
   for (const prop of scene.allProps()) {
@@ -108,7 +113,7 @@ function jadeCleanup(ctx: ActorContext): void {
 }
 
 /** 拿起工件：手扣在看得见那一面的中心（卡通里“手贴着石头”就是拿着）。够不到返回 false。 */
-function* pickUp(ctx: ActorContext, piece: JadePiece, dip = 6): Check {
+function* pickUp(ctx: StallContext, piece: JadePiece, dip = 6): Check {
   const c = piece.face && piece.turnGoal > 0.5 ? piece.face.mid : piece.spec.points.center;
   if (c) piece.regrip(c);
   ctx.motor.lookAt(centerOf(piece));
@@ -123,7 +128,7 @@ function* pickUp(ctx: ActorContext, piece: JadePiece, dip = 6): Check {
 }
 
 /** 把工件放到台面 `at`（底部中心落点）。 */
-function* setDown(ctx: ActorContext, piece: JadePiece, at: Vec2, angle = 0, dip = 6): Script {
+function* setDown(ctx: StallContext, piece: JadePiece, at: Vec2, angle = 0, dip = 6): Script {
   piece.restAngle = angle;
   piece.rest = piece.restFor(at, angle);
   crouch(ctx, dip);
@@ -135,14 +140,14 @@ function* setDown(ctx: ActorContext, piece: JadePiece, at: Vec2, angle = 0, dip 
  * 放到桌下货架上（不把手抬回桌面上方）。手连同东西先整个越过桌沿、换到桌布后面，再往下放：
  * 东西是从桌沿后面沉下去的，不会在桌布前面落到“货架位置”再突然消失。
  */
-function* drop(ctx: ActorContext, side: "L" | "R", prop: Prop): Script {
+function* drop(ctx: StallContext, side: "L" | "R", prop: Prop): Script {
   prop.aimAt = null;
   prop.aim = prop.restForward(Math.sign(prop.fx) || 1);
   yield* reach(ctx, side, prop.rest, { tolerance: 1, speed: 16, timeout: 3.5, layer: "under" });
   ctx.motor.override(side === "L" ? "gripL" : "gripR", 0);
   // 松手前立刻切入桌后收纳态，避免 yield 0.12s 期间因 holder=null && stowed=false 被画到桌布正面闪一帧。
   prop.stowed = true;
-  for (const piece of ctx.scene.pieces) {
+  for (const piece of ctx.stage.pieces) {
     if (piece.seated?.on === prop) piece.stowed = true;
   }
   prop.detach();
@@ -152,7 +157,7 @@ function* drop(ctx: ActorContext, side: "L" | "R", prop: Prop): Script {
 }
 
 /** 去桌上拿工具（右手）。 */
-function* takeTool(ctx: ActorContext, tool: Prop): Check {
+function* takeTool(ctx: StallContext, tool: Prop): Check {
   if (tool.holder === "R") return true;
   if (tool.held || tool.stowed) return false;
   yield* walkTo(ctx, tool.rest.x - 30);
@@ -161,7 +166,7 @@ function* takeTool(ctx: ActorContext, tool: Prop): Check {
 }
 
 /** 工具放回原位：先把手收回胸前再走（不然边走边伸向刚才干活的地方，身体会被拽弯）。 */
-function* returnTool(ctx: ActorContext, tool: Prop): Script {
+function* returnTool(ctx: StallContext, tool: Prop): Script {
   if (tool.holder !== "R") return;
   tool.aimAt = null;
   holdLocal(ctx, "R", CARRY);
@@ -171,7 +176,7 @@ function* returnTool(ctx: ActorContext, tool: Prop): Script {
 }
 
 /** 凑近了看：身体前倾、眼睛睁大，视线跟着那一点。 */
-function* peer(ctx: ActorContext, at: () => Vec2, seconds: number): Script {
+function* peer(ctx: StallContext, at: () => Vec2, seconds: number): Script {
   const { motor } = ctx;
   yield* walkTo(ctx, at().x - 36);
   expr(ctx, "focus");
@@ -211,8 +216,8 @@ interface GrindOptions {
  * 用磨头笔磨：笔尖沿 `path(t)` 走（固定点就是常数函数）。
  * 手的位置由“笔尖贴住接触点、笔身沿压入方向”反算，手再带一点来回蹭的抖动。
  */
-function* grindAlong(ctx: ActorContext, path: (t: number) => Vec2, options: GrindOptions): Script {
-  const { motor, scene, effects, rng } = ctx;
+function* grindAlong(ctx: StallContext, path: (t: number) => Vec2, options: GrindOptions): Script {
+  const { motor, stage: scene, effects, rng } = ctx;
   const pen = scene.props.grinder;
   const tip = pen.spec.points.tip ?? { x: 6.9, y: 0 };
   const tipLen = Math.hypot(tip.x - pen.grip.x, tip.y - pen.grip.y) * pen.spec.scale;
@@ -247,8 +252,8 @@ function* grindAlong(ctx: ActorContext, path: (t: number) => Vec2, options: Grin
 }
 
 /** 拿磨头笔、磨、放回去。 */
-function* withGrinder(ctx: ActorContext, standX: number, path: (t: number) => Vec2, options: GrindOptions): Script {
-  const pen = ctx.scene.props.grinder;
+function* withGrinder(ctx: StallContext, standX: number, path: (t: number) => Vec2, options: GrindOptions): Script {
+  const pen = ctx.stage.props.grinder;
   if (!(yield* takeTool(ctx, pen))) return;
   holdLocal(ctx, "R", CARRY);
   yield* walkTo(ctx, standX);
@@ -258,8 +263,8 @@ function* withGrinder(ctx: ActorContext, standX: number, path: (t: number) => Ve
 }
 
 /** 喷壶对着目标喷几下。`onWet` 在水落到目标上时调用。 */
-function* sprayAt(ctx: ActorContext, target: () => Vec2, bursts: number, onWet: () => void): Script {
-  const { motor, scene, effects } = ctx;
+function* sprayAt(ctx: StallContext, target: () => Vec2, bursts: number, onWet: () => void): Script {
+  const { motor, stage: scene, effects } = ctx;
   const bottle = scene.props.spray;
   // 喷嘴与目标等高、相距 8 个世界单位。略向上喷，抵消水珠飞行时的下落。
   bottle.aim = -0.15;
@@ -278,8 +283,8 @@ function* sprayAt(ctx: ActorContext, target: () => Vec2, bursts: number, onWet: 
 }
 
 /** 拿喷壶、喷、放回去。 */
-function* withSpray(ctx: ActorContext, target: () => Vec2, onWet: () => void, bursts = 2): Script {
-  const bottle = ctx.scene.props.spray;
+function* withSpray(ctx: StallContext, target: () => Vec2, onWet: () => void, bursts = 2): Script {
+  const bottle = ctx.stage.props.spray;
   if (!(yield* takeTool(ctx, bottle))) {
     onWet();
     return;
@@ -291,8 +296,8 @@ function* withSpray(ctx: ActorContext, target: () => Vec2, onWet: () => void, bu
 }
 
 /** 记号笔沿折线画：笔尖跟着线走，线随笔尖长出来。 */
-function* traceWithMarker(ctx: ActorContext, at: (t: number) => Vec2, seconds: number, progress: (t: number) => void): Script {
-  const { motor, scene } = ctx;
+function* traceWithMarker(ctx: StallContext, at: (t: number) => Vec2, seconds: number, progress: (t: number) => void): Script {
+  const { motor, stage: scene } = ctx;
   const pen = scene.props.marker;
   let t = 0;
   const follow = (): Vec2 => sub(at(t), sub(pen.point("tip"), pen.pos));
@@ -308,8 +313,8 @@ function* traceWithMarker(ctx: ActorContext, at: (t: number) => Vec2, seconds: n
   progress(1);
 }
 
-function* withMarker(ctx: ActorContext, standX: number, at: (t: number) => Vec2, seconds: number, progress: (t: number) => void): Script {
-  const pen = ctx.scene.props.marker;
+function* withMarker(ctx: StallContext, standX: number, at: (t: number) => Vec2, seconds: number, progress: (t: number) => void): Script {
+  const pen = ctx.stage.props.marker;
   if (!(yield* takeTool(ctx, pen))) return;
   holdLocal(ctx, "R", { x: 40, y: -44 });
   yield* walkTo(ctx, standX);
@@ -325,8 +330,8 @@ function* withMarker(ctx: ActorContext, standX: number, at: (t: number) => Vec2,
  * 看石：拿起来转着看正反两面 → 举高对着天光看透光 → 放下用手电贴皮打灯 → 心里有数。
  * 透光颜色、松花、裂都来自这块料；“把握”= 料的表现 + 看走眼的误差（老板也会看错）。
  */
-export function* inspectStone(ctx: ActorContext): Script {
-  const { motor, scene, rng } = ctx;
+export function* inspectStone(ctx: StallContext): Script {
+  const { motor, stage: scene, rng } = ctx;
   const stone = scene.stone;
   if (!stone || stone.form !== "raw" || stone.held) return;
   const home = baseOf(stone);
@@ -392,8 +397,8 @@ export function* inspectStone(ctx: ActorContext): Script {
   }
 }
 
-function* flashlightSweep(ctx: ActorContext, stone: JadePiece): Script {
-  const { motor, scene } = ctx;
+function* flashlightSweep(ctx: StallContext, stone: JadePiece): Script {
+  const { motor, stage: scene } = ctx;
   const light = scene.props.flashlight;
   if (!(yield* takeTool(ctx, light))) return;
   yield* walkTo(ctx, baseOf(stone).x - 74);
@@ -425,7 +430,7 @@ function* flashlightSweep(ctx: ActorContext, stone: JadePiece): Script {
   yield* returnTool(ctx, light);
 }
 
-function* reactToHunch(ctx: ActorContext, hunch: number, stone: JadePiece): Script {
+function* reactToHunch(ctx: StallContext, hunch: number, stone: JadePiece): Script {
   const { motor, effects } = ctx;
   motor.lookAt(stone.point("center"));
   if (hunch > 0.55) {
@@ -492,8 +497,8 @@ function readWindowOf(stone: JadePiece, win: GroundWindow): WindowVerdict {
  * 擦窗：磨头笔在松花处磨开一个小窗 → 喷水 → 凑近看。
  * 只见雾时会再往深里磨一次：浅层的雾会骗人，深一点才是真颜色（也可能磨深了反而更差）。
  */
-export function* grindWindow(ctx: ActorContext): Script {
-  const { motor, scene, effects, rng } = ctx;
+export function* grindWindow(ctx: StallContext): Script {
+  const { motor, stage: scene, effects, rng } = ctx;
   const stone = scene.stone;
   if (!stone || stone.form !== "raw" || stone.held || !scene.props.grinder.resting) return;
   try {
@@ -543,7 +548,7 @@ export function* grindWindow(ctx: ActorContext): Script {
   }
 }
 
-function* reactToWindow(ctx: ActorContext, verdict: WindowVerdict, at: Vec2): Script {
+function* reactToWindow(ctx: StallContext, verdict: WindowVerdict, at: Vec2): Script {
   const { motor, effects } = ctx;
   motor.lookAt(at);
   switch (verdict) {
@@ -638,8 +643,8 @@ function planCut(stone: JadePiece, jitter: number): CutPlan {
  * 切石：桌下搬出切石机 → 画切线 → 放进托槽对准锯片 → 开机切 → 一刀两半 → 拿起来转过来看切面
  * → 两半切面朝外摆上桌 → 切石机收回桌下。切面的颜色、反应都出自这块料的结果。
  */
-export function* cutStone(ctx: ActorContext): Script {
-  const { motor, scene, rng } = ctx;
+export function* cutStone(ctx: StallContext): Script {
+  const { motor, stage: scene, rng } = ctx;
   const stone = scene.stone;
   const cutter = scene.props.cutter;
   if (!stone || stone.form !== "raw" || stone.held) return;
@@ -671,8 +676,8 @@ export function* cutStone(ctx: ActorContext): Script {
  * 切完的收尾（可重入）：还在切割机里（或被打断后落回机器上）的料拿出来摆到桌上、切面朝外，切割机收回桌下。
  * 切石在劈开之后被戳断时，下一道加工开始前先走一遍——保证加工时桌上没有切割机、料不在机器里。
  */
-function* settleCut(ctx: ActorContext, main: JadePiece | null = ctx.scene.stone, spare: JadePiece | null = null): Script {
-  const { motor, scene } = ctx;
+function* settleCut(ctx: StallContext, main: JadePiece | null = ctx.stage.stone, spare: JadePiece | null = null): Script {
+  const { motor, stage: scene } = ctx;
   const cutter = scene.props.cutter;
   const inCutter = (p: JadePiece): boolean => {
     if (p.gone || p.held) return false;
@@ -694,8 +699,8 @@ function* settleCut(ctx: ActorContext, main: JadePiece | null = ctx.scene.stone,
 }
 
 /** 切石机重：蹲下伸到桌布后面、憋气、起身、抱在胸前，放到桌上“咚”一声。 */
-function* fetchCutter(ctx: ActorContext): Check {
-  const { motor, scene, effects } = ctx;
+function* fetchCutter(ctx: StallContext): Check {
+  const { motor, stage: scene, effects } = ctx;
   const cutter = scene.props.cutter;
   yield* walkTo(ctx, cutter.rest.x - 30);
   motor.lookAt({ x: cutter.rest.x, y: LAYOUT.frontEdgeY });
@@ -728,8 +733,8 @@ function* fetchCutter(ctx: ActorContext): Check {
   return true;
 }
 
-function* stowCutter(ctx: ActorContext): Script {
-  const { motor, scene } = ctx;
+function* stowCutter(ctx: StallContext): Script {
+  const { motor, stage: scene } = ctx;
   const cutter = scene.props.cutter;
   if (cutter.stowed || cutter.held) return;
   yield* walkTo(ctx, CUT_STANCE_X);
@@ -756,8 +761,8 @@ function* stowCutter(ctx: ActorContext): Script {
 }
 
 /** 把石头放进托槽：切线中点落在锯片正下方，最低点贴着槽底。 */
-function* seatForCut(ctx: ActorContext, stone: JadePiece, plan: CutPlan): Check {
-  const { motor, scene } = ctx;
+function* seatForCut(ctx: StallContext, stone: JadePiece, plan: CutPlan): Check {
+  const { motor, stage: scene } = ctx;
   const cutter = scene.props.cutter;
   yield* walkTo(ctx, baseOf(stone).x - 44);
   if (!(yield* pickUp(ctx, stone, 7))) return false;
@@ -777,8 +782,8 @@ function* seatForCut(ctx: ActorContext, stone: JadePiece, plan: CutPlan): Check 
 }
 
 /** 开机切：右手按着石头往锯片里送，左手扶机器；火花、水、石粉，切槽一点点走完。 */
-function* runCut(ctx: ActorContext, stone: JadePiece, plan: CutPlan): Script {
-  const { motor, scene, effects, rng } = ctx;
+function* runCut(ctx: StallContext, stone: JadePiece, plan: CutPlan): Script {
+  const { motor, stage: scene, effects, rng } = ctx;
   const cutter = scene.props.cutter;
   const dust = jadeGrit(stone);
   const cutting = { a: plan.top, b: plan.bottom, progress: 0 };
@@ -808,8 +813,8 @@ function* runCut(ctx: ActorContext, stone: JadePiece, plan: CutPlan): Script {
 }
 
 /** 一刀两半：两块都还坐在托槽里，往两边倒开一点；切面带着锯片的水。 */
-function splitInCutter(ctx: ActorContext, stone: JadePiece, plan: CutPlan): { main: JadePiece; spare: JadePiece } {
-  const { scene, motor } = ctx;
+function splitInCutter(ctx: StallContext, stone: JadePiece, plan: CutPlan): { main: JadePiece; spare: JadePiece } {
+  const { stage: scene, motor } = ctx;
   const cutter = scene.props.cutter;
   const [front, back] = stone.split(plan.p, plan.n);
   scene.removePiece(stone);
@@ -833,7 +838,7 @@ function splitInCutter(ctx: ActorContext, stone: JadePiece, plan: CutPlan): { ma
 }
 
 /** 揭晓：拿起来举到脸旁，转过来看切面——切面放大在气泡里，反应来自结果定义。 */
-function* revealCut(ctx: ActorContext, main: JadePiece): Script {
+function* revealCut(ctx: StallContext, main: JadePiece): Script {
   const { motor, effects } = ctx;
   const result = main.stone.result;
   const reaction = result.reaction;
@@ -872,18 +877,18 @@ function* revealCut(ctx: ActorContext, main: JadePiece): Script {
 // ---------------------------------------------------------------------------
 
 /** 当前加工对象：有成品坯就是成品坯，否则是切开后的主件。 */
-function workPiece(ctx: ActorContext): JadePiece | null {
-  const w = ctx.scene.work;
+function workPiece(ctx: StallContext): JadePiece | null {
+  const w = ctx.stage.work;
   if (w.product && !w.product.gone) return w.product;
-  const s = ctx.scene.stone;
+  const s = ctx.stage.stone;
   return s && !s.gone ? s : null;
 }
 
 /** 主件（带切面的那一半）。 */
-function mainPart(ctx: ActorContext): JadePiece | null {
-  const s = ctx.scene.stone;
+function mainPart(ctx: StallContext): JadePiece | null {
+  const s = ctx.stage.stone;
   if (s && !s.gone && s.face) return s;
-  return ctx.scene.pieces.find((p) => p.form === "part" && p.face && !p.gone) ?? null;
+  return ctx.stage.pieces.find((p) => p.form === "part" && p.face && !p.gone) ?? null;
 }
 
 /** 成品轮廓投到切面归一化坐标（取料画线、沿线切）。 */
@@ -930,8 +935,8 @@ function bestCarveSpot(part: JadePiece, kind: ProductKind): Vec2 {
 }
 
 /** 加工一道工序（营业循环每次调一道，中间可以穿插别的小动作；被打断就从这道重做）。 */
-export function* craftStep(ctx: ActorContext): Script {
-  const { motor, scene, rng } = ctx;
+export function* craftStep(ctx: StallContext): Script {
+  const { motor, stage: scene, rng } = ctx;
   const work = scene.work;
   if (work.stage !== "cut") return;
   // 工序由配方推进，不依赖主料还在不在：裂料敲解会把主料敲碎拿走，后面的清扫照样要做。
@@ -943,13 +948,13 @@ export function* craftStep(ctx: ActorContext): Script {
       work.shownAt = scene.time;
       return;
     }
-    const wanted = ctx.scene.forcedRecipe;
+    const wanted = ctx.stage.forcedRecipe;
     work.recipe = wanted && piece.stone.result.recipes.includes(wanted) ? wanted : chooseRecipe(piece.stone, rng).id;
   }
   const recipe = RECIPES[work.recipe];
   const stage = recipe.stages[work.stageIndex];
   // 切石被打断留下的摊子先收拾好（正常流程下什么也不做）。
-  if (!ctx.scene.props.cutter.stowed || ctx.scene.pieces.some((p) => !p.gone && p.seated?.on === ctx.scene.props.cutter)) {
+  if (!ctx.stage.props.cutter.stowed || ctx.stage.pieces.some((p) => !p.gone && p.seated?.on === ctx.stage.props.cutter)) {
     try {
       motor.lockFacing(1);
       yield* settleCut(ctx);
@@ -976,17 +981,17 @@ export function* craftStep(ctx: ActorContext): Script {
 }
 
 /** 整单做完（开发面板用：一口气走完剩下的工序）。 */
-export function* craftAll(ctx: ActorContext): Script {
+export function* craftAll(ctx: StallContext): Script {
   let guard = 0;
-  while (ctx.scene.work.stage === "cut" && guard < 24) {
-    const before = ctx.scene.work.stageIndex;
+  while (ctx.stage.work.stage === "cut" && guard < 24) {
+    const before = ctx.stage.work.stageIndex;
     yield* craftStep(ctx);
-    if (ctx.scene.work.stageIndex === before && ctx.scene.work.stage === "cut") return;
+    if (ctx.stage.work.stageIndex === before && ctx.stage.work.stage === "cut") return;
     guard += 1;
   }
 }
 
-function* runStage(ctx: ActorContext, stage: StageId, kind: ProductKind | null): Script {
+function* runStage(ctx: StallContext, stage: StageId, kind: ProductKind | null): Script {
   switch (stage) {
     case "inspect_select":
       yield* lookOver(ctx);
@@ -1048,7 +1053,7 @@ function* runStage(ctx: ActorContext, stage: StageId, kind: ProductKind | null):
 }
 
 /** 选料审色：拿起来举到眼前转着看。 */
-function* lookOver(ctx: ActorContext): Script {
+function* lookOver(ctx: StallContext): Script {
   const { motor } = ctx;
   const piece = workPiece(ctx);
   if (!piece) return;
@@ -1069,9 +1074,9 @@ function* lookOver(ctx: ActorContext): Script {
 }
 
 /** 去皮：磨头笔沿切面一圈，皮壳边一点点磨掉，露出净料。 */
-function* decrust(ctx: ActorContext): Script {
+function* decrust(ctx: StallContext): Script {
   const part = mainPart(ctx);
-  if (!part?.face || ctx.scene.work.product) return;
+  if (!part?.face || ctx.stage.work.product) return;
   const ring = closed(part.face.outline.map((p) => ({ x: p.x * 0.86, y: p.y * 0.86 })));
   yield* withGrinder(ctx, centerOf(part).x - 38, (t) => part.toWorld(part.faceLocal(pointAlong(ring, t))), {
     seconds: 2.8,
@@ -1082,7 +1087,7 @@ function* decrust(ctx: ActorContext): Script {
 }
 
 /** 切片/分料：磨头笔沿一条直线走，切面的锯痕磨平一些。 */
-function* trim(ctx: ActorContext): Script {
+function* trim(ctx: StallContext): Script {
   const piece = workPiece(ctx);
   if (!piece) return;
   if (piece.form === "product") {
@@ -1106,8 +1111,8 @@ function* trim(ctx: ActorContext): Script {
 }
 
 /** 画线定形：在切面上颜色最好的地方画出成品轮廓。 */
-function* markOutline(ctx: ActorContext, kind: ProductKind): Script {
-  const work = ctx.scene.work;
+function* markOutline(ctx: StallContext, kind: ProductKind): Script {
+  const work = ctx.stage.work;
   const part = mainPart(ctx);
   if (!part?.face || work.product) return;
   const center = work.carve ?? bestCarveSpot(part, kind);
@@ -1120,8 +1125,8 @@ function* markOutline(ctx: ActorContext, kind: ProductKind): Script {
 }
 
 /** 沿轮廓切出成品坯：坯子从切面上取下来，颜色就是那一块的颜色。 */
-function* cutOut(ctx: ActorContext, kind: ProductKind, stage: StageId): Script {
-  const { scene, effects, motor } = ctx;
+function* cutOut(ctx: StallContext, kind: ProductKind, stage: StageId): Script {
+  const { stage: scene, effects, motor } = ctx;
   const work = scene.work;
   if (work.product && !work.product.gone) {
     if (stage === "carve_rough") yield* carveDetail(ctx, 0.35);
@@ -1167,8 +1172,8 @@ function productRim(product: JadePiece, inset = 0.92): (t: number) => Vec2 {
 }
 
 /** 修形：沿成品外缘磨一圈，毛坯的粗边变顺。 */
-function* shapeRim(ctx: ActorContext): Script {
-  const product = ctx.scene.work.product;
+function* shapeRim(ctx: StallContext): Script {
+  const product = ctx.stage.work.product;
   if (!product?.product) return;
   const P = product.product;
   const start = P.frosted;
@@ -1182,8 +1187,8 @@ function* shapeRim(ctx: ActorContext): Script {
 }
 
 /** 雕纹：磨头沿成品上的纹路走，纹路一条条刻出来。 */
-function* carveDetail(ctx: ActorContext, upTo = 1): Script {
-  const product = ctx.scene.work.product;
+function* carveDetail(ctx: StallContext, upTo = 1): Script {
+  const product = ctx.stage.work.product;
   if (!product?.product) return;
   const P = product.product;
   const lines = P.shape.carve;
@@ -1200,8 +1205,8 @@ function* carveDetail(ctx: ActorContext, upTo = 1): Script {
 }
 
 /** 打孔：磨头竖着压下去，孔一点点透。 */
-function* drill(ctx: ActorContext): Script {
-  const product = ctx.scene.work.product;
+function* drill(ctx: StallContext): Script {
+  const product = ctx.stage.work.product;
   if (!product?.product) return;
   const P = product.product;
   const shift = product.spec.points.center ?? { x: 0, y: 0 };
@@ -1216,7 +1221,7 @@ function* drill(ctx: ActorContext): Script {
 }
 
 /** 抛光：粗磨去掉哑光，精磨出玻璃光；精磨完“叮”一下。 */
-function* polish(ctx: ActorContext, fine: boolean): Script {
+function* polish(ctx: StallContext, fine: boolean): Script {
   const { effects, motor } = ctx;
   const piece = workPiece(ctx);
   if (!piece) return;
@@ -1242,7 +1247,7 @@ function* polish(ctx: ActorContext, fine: boolean): Script {
 }
 
 /** 喷水清洗：一身水光，慢慢干。 */
-function* wash(ctx: ActorContext): Script {
+function* wash(ctx: StallContext): Script {
   const piece = workPiece(ctx);
   if (!piece) return;
   yield* withSpray(ctx, () => centerOf(piece), () => (piece.wetGoal = 1), 3);
@@ -1251,9 +1256,9 @@ function* wash(ctx: ActorContext): Script {
 }
 
 /** 穿绳/穿串：手在孔边绕几圈，绳子穿过去。 */
-function* stringCord(ctx: ActorContext): Script {
+function* stringCord(ctx: StallContext): Script {
   const { motor } = ctx;
-  const product = ctx.scene.work.product;
+  const product = ctx.stage.work.product;
   if (!product?.product) return;
   const P = product.product;
   const shift = product.spec.points.center ?? { x: 0, y: 0 };
@@ -1277,9 +1282,9 @@ function* stringCord(ctx: ActorContext): Script {
 }
 
 /** 镶嵌/装座：手按几下，金托或红木座一点点就位。 */
-function* finishTouch(ctx: ActorContext, apply: (P: NonNullable<JadePiece["product"]>, t: number) => void): Script {
+function* finishTouch(ctx: StallContext, apply: (P: NonNullable<JadePiece["product"]>, t: number) => void): Script {
   const { motor, effects } = ctx;
-  const product = ctx.scene.work.product;
+  const product = ctx.stage.work.product;
   if (!product?.product) return;
   const P = product.product;
   const top = (): Vec2 => add(product.point("top"), { x: 0, y: -1.5 });
@@ -1301,8 +1306,8 @@ function* finishTouch(ctx: ActorContext, apply: (P: NonNullable<JadePiece["produ
 }
 
 /** 上托盘展示：桌下拿出红绒托盘、摆好成品、双手托起给客人看、再放下。 */
-function* showcase(ctx: ActorContext): Script {
-  const { motor, scene, effects } = ctx;
+function* showcase(ctx: StallContext): Script {
+  const { motor, stage: scene, effects } = ctx;
   // 没有单独取出成品的配方（明料抛光），展示的就是抛好的主件本身。
   const product = workPiece(ctx);
   const tray = scene.props.tray;
@@ -1372,8 +1377,8 @@ function* showcase(ctx: ActorContext): Script {
 }
 
 /** 裂料敲解：用笔杆敲几下，沿裂裂成几块，挑出还能用的一小块看看，叹口气。 */
-function* salvage(ctx: ActorContext): Script {
-  const { motor, scene, effects, rng } = ctx;
+function* salvage(ctx: StallContext): Script {
+  const { motor, stage: scene, effects, rng } = ctx;
   const part = mainPart(ctx) ?? scene.stone;
   if (!part || part.gone) return;
   const pen = scene.props.grinder;
@@ -1418,8 +1423,8 @@ function* salvage(ctx: ActorContext): Script {
 }
 
 /** 清扫台面：戴手套，把碎屑和边角料一块块收到桌下，最后拍拍桌面。 */
-function* sweepStall(ctx: ActorContext): Script {
-  const { motor, scene, effects } = ctx;
+function* sweepStall(ctx: StallContext): Script {
+  const { motor, stage: scene, effects } = ctx;
   const keep = scene.work.product;
   scene.gloved.R = true;
   expr(ctx, "focus");
@@ -1459,8 +1464,8 @@ function* sweepStall(ctx: ActorContext): Script {
 // ---------------------------------------------------------------------------
 
 /** 收起这一单（成品连托盘收进桌下、边角料收走），再从桌下拿一块新原石上桌。 */
-export function* restock(ctx: ActorContext): Script {
-  const { motor, scene, effects } = ctx;
+export function* restock(ctx: StallContext): Script {
+  const { motor, stage: scene, effects } = ctx;
   try {
     motor.lockFacing(1);
     const tray = scene.props.tray;
@@ -1523,6 +1528,139 @@ export function* restock(ctx: ActorContext): Script {
 }
 
 // ---------------------------------------------------------------------------
+// 空闲时的小动作（用摊位上的工具）
+// ---------------------------------------------------------------------------
+
+/**
+ * 拿着放大镜走路时的手位（局部坐标）：举在肩前、离肩约 0.8 臂长，
+ * 手臂是放松的弧线；离肩太近会逼软管弯成 U 形。
+ */
+const MAGNIFIER_CARRY: Vec2 = { x: 52, y: -44 };
+
+/** 打灯看石：拿起手电，贴着石头打光，石头透出翠色或没有，给出反应，再放回去。 */
+export function* inspectWithFlashlight(ctx: StallContext): Script {
+  const { motor, stage: scene, effects, rng } = ctx;
+  const light = scene.props.flashlight;
+  const stone = scene.stone;
+  if (!light.resting || !stone || stone.held) return;
+  try {
+    motor.lockFacing(1);
+    expr(ctx, "curious");
+    motor.lookAt(stone.point("center"));
+    // 站到能舒展手臂打光的位置（离石头约一个半身位），而不是固定坐标。
+    yield* walkTo(ctx, stone.rest.x - 78);
+    yield 0.3;
+    motor.lookAt(light.pos);
+    yield 0.3;
+    if (!(yield* grab(ctx, "R", light))) return;
+    // 握点由“灯头贴住石头左上表面、光轴指向石心”反算：换布局、换道具尺寸都自动成立。
+    const lensReach = Math.hypot(light.point("lens").x - light.pos.x, light.point("lens").y - light.pos.y);
+    const sweep = { x: 0 };
+    const aimPoint = (): Vec2 => add(stone.point("center"), { x: sweep.x, y: 0 });
+    const holdPoint = (): Vec2 => {
+      const c = aimPoint();
+      const lensGoal = add(stone.point("center"), { x: -11, y: -9 });
+      const dx = c.x - lensGoal.x;
+      const dy = c.y - lensGoal.y;
+      const len = Math.hypot(dx, dy) || 1;
+      return { x: lensGoal.x - (dx / len) * lensReach, y: lensGoal.y - (dy / len) * lensReach };
+    };
+    motor.setHandGoal("R", { kind: "world", at: holdPoint }, SPRING.hold);
+    light.aimAt = aimPoint;
+    motor.lookAt(stone.point("center"));
+    yield* until(() => motor.handError("R").distance < 2.5, 1.6);
+    light.on = true;
+    motor.kick("squash", 0.8);
+    expr(ctx, "focus");
+    yield 0.9;
+    // 手电在石头上慢慢扫：瞄准点沿石头移动，握点、光束和透光一起变化。
+    for (const x of [-8, 7, 0]) {
+      sweep.x = x;
+      yield 0.55;
+    }
+    // 反应来自这块料本身的透光（种水、颜色），不是掷骰子。
+    const lucky = appraise(stone.stone).optimism + rng.range(-0.15, 0.15) > 0.15;
+    if (lucky) {
+      effects.sparkle(stone.point("center"), 4);
+      expr(ctx, "happy");
+      motor.kick("squash", -2.6);
+      effects.say({ sprite: "bubbleGood" }, 2.2);
+    } else {
+      expr(ctx, "worried");
+      motor.kick("squash", 1.4);
+      effects.say({ sprite: "bubbleOops" }, 2);
+    }
+    yield 1.7;
+    light.on = false;
+    expr(ctx, "neutral");
+    yield* place(ctx, "R", light);
+    motor.releaseHand("R");
+    yield* walkTo(ctx, LAYOUT.homeX);
+  } finally {
+    cleanup(ctx);
+  }
+}
+
+/** 拿放大镜看石头，最后把镜子举到眼前——镜片里是放大的眼睛。 */
+export function* examineWithMagnifier(ctx: StallContext): Script {
+  const { motor, stage: scene, effects } = ctx;
+  const lens = scene.props.magnifier;
+  const stone = scene.stone;
+  if (!lens.resting || !stone || stone.held) return;
+  const lensOffset = (): Vec2 => {
+    const l = lens.point("lens");
+    return { x: l.x - lens.pos.x, y: l.y - lens.pos.y };
+  };
+  try {
+    motor.lockFacing(1);
+    expr(ctx, "curious");
+    motor.lookAt(lens.pos);
+    yield* walkTo(ctx, lens.spec.home.x - 25);
+    if (!(yield* grab(ctx, "R", lens))) return;
+    holdLocal(ctx, "R", MAGNIFIER_CARRY);
+    motor.lookAt(stone.point("center"));
+    yield* walkTo(ctx, stone.rest.x - 46);
+    // 镜片中心对准石头：手的目标 = 镜片目标 − 镜片相对握点的偏移。
+    lens.aim = -0.95;
+    const overStone = (): Vec2 => {
+      const goal = add(stone.point("center"), { x: -3, y: -5 });
+      const off = lensOffset();
+      return { x: goal.x - off.x, y: goal.y - off.y };
+    };
+    yield* reach(ctx, "R", overStone, { spring: SPRING.hold, tolerance: 2, timeout: 2.2 });
+    expr(ctx, "focus");
+    motor.lookAt(lens.point("lens"));
+    yield 1.3;
+    // 举到眼前。
+    lens.aim = -0.3;
+    const eye = (): Vec2 => {
+      const near = motor.geometry.eyes[1].points[1];
+      const off = lensOffset();
+      return { x: near.x + 1 - off.x, y: near.y - off.y };
+    };
+    expr(ctx, "curious");
+    motor.override("eyeSize", 1.25);
+    yield* reach(ctx, "R", eye, { spring: SPRING.hold, tolerance: 2, timeout: 2 });
+    motor.lookAt(null);
+    motor.setBias("lookX", 0.6);
+    yield 1.4;
+    motor.override("eyeSize", null);
+    motor.setBias("lookX", null);
+    expr(ctx, "smug");
+    effects.say({ text: "hmm…" }, 1.4);
+    yield 1;
+    expr(ctx, "neutral");
+    holdLocal(ctx, "R", MAGNIFIER_CARRY);
+    yield* walkTo(ctx, lens.spec.home.x - 25);
+    yield* place(ctx, "R", lens);
+    motor.releaseHand("R");
+    yield* walkTo(ctx, LAYOUT.homeX);
+  } finally {
+    cleanup(ctx);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 营业循环：下一步做什么
 // ---------------------------------------------------------------------------
 
@@ -1536,9 +1674,9 @@ export const SHOW_WAIT = 28;
  * 原石先看；看完拿不准就擦窗（只见雾可能再擦一次）；然后切；切完按配方一道道加工；
  * 展示完晾一会儿，收摊换下一块。
  */
-export function nextBusinessStep(ctx: ActorContext, idleSinceShown: number): BusinessStep | null {
-  const w = ctx.scene.work;
-  const stone = ctx.scene.stone;
+export function nextBusinessStep(ctx: StallContext, idleSinceShown: number): BusinessStep | null {
+  const w = ctx.stage.work;
+  const stone = ctx.stage.stone;
   switch (w.stage) {
     case "raw":
       return stone ? "inspectStone" : "restock";
@@ -1556,7 +1694,7 @@ export function nextBusinessStep(ctx: ActorContext, idleSinceShown: number): Bus
   }
 }
 
-export function businessScript(ctx: ActorContext, step: BusinessStep): Script {
+export function businessScript(ctx: StallContext, step: BusinessStep): Script {
   switch (step) {
     case "inspectStone":
       return inspectStone(ctx);

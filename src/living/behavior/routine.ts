@@ -1,0 +1,36 @@
+import type { Script } from "../motion/actions";
+
+/** 空闲小动作：按权重抽签，冷却期内不会再抽到。 */
+export interface IdleOption {
+  name: string;
+  weight: number;
+  cooldown: number;
+  /** 站着才能做（要走动、要拿桌上的东西）/ 只在坐着时做 / 都行。 */
+  posture: "standing" | "seated" | "any";
+  make: () => Script;
+}
+
+/**
+ * 一个形态的本职工作（摊位：看石 → 擦窗 → 切石 → 加工 → 展示 → 换料）。
+ *
+ * 大脑只管“什么时候干活、什么时候歇、被打断了怎么办”：空闲时问它下一道活是什么，
+ * 活与活之间穿插它给的小动作，没活可干或该歇了就坐着等。活本身是什么、歇多久，由它决定。
+ */
+export interface Routine<Step extends string = string> {
+  /** 空闲时可选的小动作。顺序就是抽签顺序。 */
+  readonly idleOptions: readonly IdleOption[];
+  /** 刚开张时先歇多久（秒）。 */
+  openingRest(): number;
+  /** 每个固定步长推进一次（大脑在挑下一道活之前调用）。 */
+  tick(dt: number): void;
+  /** 下一道活；null = 眼下没活可干。 */
+  next(): Step | null;
+  /** 干这道活。 */
+  work(step: Step): Script;
+  /** 这道活干完之后歇多久（秒）；null = 不歇，接着干。 */
+  restAfter(step: Step): number | null;
+  /** 没活可干时，还要等多久才会有下一道活（秒）；不知道就是 Infinity。 */
+  waitLeft(): number;
+  /** 开发面板直接触发的动作；不认识的名字返回 null。 */
+  performer(name: string): (() => Script) | null;
+}

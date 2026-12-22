@@ -40,7 +40,7 @@ describe("hand-lettered speech balloons", () => {
     effects.say({ sprite: "bubbleWaiting" }, 2);
     let peak = 0;
     for (let t = 0; t < 120; t++) {
-      effects.update(1 / 120);
+      effects.update(1 / 120, { left: 0, right: 292, top: 0, floor: 235.18 });
       peak = Math.max(peak, effects.bubble!.pop.y);
     }
     expect(peak).toBeGreaterThan(1);

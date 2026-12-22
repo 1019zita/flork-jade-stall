@@ -1,4 +1,4 @@
-import type { Performable } from "../behavior/brain";
+import type { Performable } from "../behavior/stall-routine";
 import { RECIPES, RESULTS, RESULT_IDS, type RecipeId, type ResultId, type Tier } from "../jade/catalog";
 import { EXPRESSIONS, type ExpressionId } from "../motion/expressions";
 import type { WorkStage } from "../scene/stall-scene";

@@ -3,17 +3,19 @@ import { add, type Vec2 } from "../core/math";
 import type { Rng } from "../core/random";
 import type { Side } from "../rig/flork-model";
 import type { Effects } from "../scene/effects";
-import { appraise } from "../jade/material";
 import type { Prop } from "../scene/props";
-import { LAYOUT, type StallScene } from "../scene/stall-scene";
+import type { Stage } from "../scene/stage";
 import { until, type Script, type Wait } from "./actions";
 import type { ExpressionId } from "./expressions";
 import type { Channel, CharacterMotor, HandLayer } from "./motor";
 
-/** 动作脚本能接触到的一切。脚本只“下目标、等条件”，从不逐帧写坐标。 */
-export interface ActorContext {
+/**
+ * 动作脚本能接触到的一切。脚本只“下目标、等条件”，从不逐帧写坐标。
+ * 通用动作只认 Stage 接口；某个形态自己的动作（摊位的看石、切石……）用 `ActorContext<StallScene>`。
+ */
+export interface ActorContext<S extends Stage = Stage> {
   motor: CharacterMotor;
-  scene: StallScene;
+  stage: S;
   effects: Effects;
   rng: Rng;
 }
@@ -49,12 +51,6 @@ export function* reach(
     return e.distance < tolerance && e.speed < speed;
   }, options.timeout ?? 3);
 }
-
-/**
- * 拿着放大镜走路时的手位（局部坐标）：举在肩前、离肩约 0.8 臂长，
- * 手臂是放松的弧线；离肩太近会逼软管弯成 U 形。
- */
-const MAGNIFIER_CARRY: Vec2 = { x: 52, y: -44 };
 
 /** 手保持在身体局部的某个位置（随身体移动），不等待。`layer` 见 {@link HandLayer}。 */
 export function holdLocal(ctx: ActorContext, side: Side, local: Vec2, spring: SpringSpec = SPRING.hold, layer?: HandLayer): void {
@@ -102,7 +98,7 @@ export function* walkTo(ctx: ActorContext, x: number, timeout = 8): Script {
   for (const side of ["L", "R"] as const) {
     const goal = ctx.motor.handGoal(side);
     if (goal.kind !== "world" || !goal.pinned) continue;
-    if (ctx.scene.allProps().some((p) => p.holder === side)) continue;
+    if (ctx.stage.allProps().some((p) => p.holder === side)) continue;
     ctx.motor.releaseHand(side);
   }
   ctx.motor.walkTo(x);
@@ -115,22 +111,16 @@ export function expr(ctx: ActorContext, id: ExpressionId): void {
   ctx.motor.setExpression(id);
 }
 
-/** 所有动作共用的收尾：松手、道具归位、表情复原。被打断时同样执行。 */
+/** 所有动作共用的收尾：松手、道具归位、表情复原（场景那边要复原的由场景自己管）。被打断时同样执行。 */
 export function cleanup(ctx: ActorContext): void {
-  const { motor, scene } = ctx;
-  for (const prop of scene.allProps()) {
+  const { motor, stage } = ctx;
+  for (const prop of stage.allProps()) {
     prop.on = false;
     prop.aim = null;
     prop.aimAt = null;
     if (prop.holder) prop.detach();
   }
-  for (const piece of scene.pieces) {
-    piece.squeeze = 1;
-    piece.grinding = null;
-    piece.cutting = null;
-  }
-  scene.gloved.L = false;
-  scene.gloved.R = false;
+  stage.resetAfterAction();
   motor.releaseHand("L");
   motor.releaseHand("R");
   motor.lockFacing(null);
@@ -144,129 +134,6 @@ export function cleanup(ctx: ActorContext): void {
 // ---------------------------------------------------------------------------
 // 动作库
 // ---------------------------------------------------------------------------
-
-/** 打灯看石：拿起手电，贴着石头打光，石头透出翠色或没有，给出反应，再放回去。 */
-export function* inspectWithFlashlight(ctx: ActorContext): Script {
-  const { motor, scene, effects, rng } = ctx;
-  const light = scene.props.flashlight;
-  const stone = scene.stone;
-  if (!light.resting || !stone || stone.held) return;
-  try {
-    motor.lockFacing(1);
-    expr(ctx, "curious");
-    motor.lookAt(stone.point("center"));
-    // 站到能舒展手臂打光的位置（离石头约一个半身位），而不是固定坐标。
-    yield* walkTo(ctx, stone.rest.x - 78);
-    yield 0.3;
-    motor.lookAt(light.pos);
-    yield 0.3;
-    if (!(yield* grab(ctx, "R", light))) return;
-    // 握点由“灯头贴住石头左上表面、光轴指向石心”反算：换布局、换道具尺寸都自动成立。
-    const lensReach = Math.hypot(light.point("lens").x - light.pos.x, light.point("lens").y - light.pos.y);
-    const sweep = { x: 0 };
-    const aimPoint = (): Vec2 => add(stone.point("center"), { x: sweep.x, y: 0 });
-    const holdPoint = (): Vec2 => {
-      const c = aimPoint();
-      const lensGoal = add(stone.point("center"), { x: -11, y: -9 });
-      const dx = c.x - lensGoal.x;
-      const dy = c.y - lensGoal.y;
-      const len = Math.hypot(dx, dy) || 1;
-      return { x: lensGoal.x - (dx / len) * lensReach, y: lensGoal.y - (dy / len) * lensReach };
-    };
-    motor.setHandGoal("R", { kind: "world", at: holdPoint }, SPRING.hold);
-    light.aimAt = aimPoint;
-    motor.lookAt(stone.point("center"));
-    yield* until(() => motor.handError("R").distance < 2.5, 1.6);
-    light.on = true;
-    motor.kick("squash", 0.8);
-    expr(ctx, "focus");
-    yield 0.9;
-    // 手电在石头上慢慢扫：瞄准点沿石头移动，握点、光束和透光一起变化。
-    for (const x of [-8, 7, 0]) {
-      sweep.x = x;
-      yield 0.55;
-    }
-    // 反应来自这块料本身的透光（种水、颜色），不是掷骰子。
-    const lucky = appraise(stone.stone).optimism + rng.range(-0.15, 0.15) > 0.15;
-    if (lucky) {
-      effects.sparkle(stone.point("center"), 4);
-      expr(ctx, "happy");
-      motor.kick("squash", -2.6);
-      effects.say({ sprite: "bubbleGood" }, 2.2);
-    } else {
-      expr(ctx, "worried");
-      motor.kick("squash", 1.4);
-      effects.say({ sprite: "bubbleOops" }, 2);
-    }
-    yield 1.7;
-    light.on = false;
-    expr(ctx, "neutral");
-    yield* place(ctx, "R", light);
-    motor.releaseHand("R");
-    yield* walkTo(ctx, LAYOUT.homeX);
-  } finally {
-    cleanup(ctx);
-  }
-}
-
-/** 拿放大镜看石头，最后把镜子举到眼前——镜片里是放大的眼睛。 */
-export function* examineWithMagnifier(ctx: ActorContext): Script {
-  const { motor, scene, effects } = ctx;
-  const lens = scene.props.magnifier;
-  const stone = scene.stone;
-  if (!lens.resting || !stone || stone.held) return;
-  const lensOffset = (): Vec2 => {
-    const l = lens.point("lens");
-    return { x: l.x - lens.pos.x, y: l.y - lens.pos.y };
-  };
-  try {
-    motor.lockFacing(1);
-    expr(ctx, "curious");
-    motor.lookAt(lens.pos);
-    yield* walkTo(ctx, lens.spec.home.x - 25);
-    if (!(yield* grab(ctx, "R", lens))) return;
-    holdLocal(ctx, "R", MAGNIFIER_CARRY);
-    motor.lookAt(stone.point("center"));
-    yield* walkTo(ctx, stone.rest.x - 46);
-    // 镜片中心对准石头：手的目标 = 镜片目标 − 镜片相对握点的偏移。
-    lens.aim = -0.95;
-    const overStone = (): Vec2 => {
-      const goal = add(stone.point("center"), { x: -3, y: -5 });
-      const off = lensOffset();
-      return { x: goal.x - off.x, y: goal.y - off.y };
-    };
-    yield* reach(ctx, "R", overStone, { spring: SPRING.hold, tolerance: 2, timeout: 2.2 });
-    expr(ctx, "focus");
-    motor.lookAt(lens.point("lens"));
-    yield 1.3;
-    // 举到眼前。
-    lens.aim = -0.3;
-    const eye = (): Vec2 => {
-      const near = motor.geometry.eyes[1].points[1];
-      const off = lensOffset();
-      return { x: near.x + 1 - off.x, y: near.y - off.y };
-    };
-    expr(ctx, "curious");
-    motor.override("eyeSize", 1.25);
-    yield* reach(ctx, "R", eye, { spring: SPRING.hold, tolerance: 2, timeout: 2 });
-    motor.lookAt(null);
-    motor.setBias("lookX", 0.6);
-    yield 1.4;
-    motor.override("eyeSize", null);
-    motor.setBias("lookX", null);
-    expr(ctx, "smug");
-    effects.say({ text: "hmm…" }, 1.4);
-    yield 1;
-    expr(ctx, "neutral");
-    holdLocal(ctx, "R", MAGNIFIER_CARRY);
-    yield* walkTo(ctx, lens.spec.home.x - 25);
-    yield* place(ctx, "R", lens);
-    motor.releaseHand("R");
-    yield* walkTo(ctx, LAYOUT.homeX);
-  } finally {
-    cleanup(ctx);
-  }
-}
 
 /** 吹口哨：望向别处、跟着节拍轻轻弹。 */
 export function* whistle(ctx: ActorContext): Script {
@@ -382,17 +249,18 @@ export function* wave(ctx: ActorContext, toward: Point): Script {
   }
 }
 
-/** 在桌子后面溜达一圈。 */
+/** 在家的范围里溜达一圈（摊位上就是桌子后面那一排）。 */
 export function* stroll(ctx: ActorContext): Script {
   const { motor, rng } = ctx;
+  const home = ctx.stage.home;
   try {
-    const x = rng.chance(0.5) ? rng.range(LAYOUT.minX, LAYOUT.homeX - 30) : rng.range(LAYOUT.homeX + 40, LAYOUT.maxX);
+    const x = rng.chance(0.5) ? rng.range(home.minX, home.x - 30) : rng.range(home.x + 40, home.maxX);
     motor.lookAt(null);
     yield* walkTo(ctx, x);
     expr(ctx, "curious");
     yield rng.range(0.8, 1.6);
     expr(ctx, "neutral");
-    yield* walkTo(ctx, LAYOUT.homeX);
+    yield* walkTo(ctx, home.x);
     motor.face(1);
     yield 0.3;
   } finally {
@@ -436,7 +304,7 @@ export function* poked(ctx: ActorContext, level: number, at: Vec2): Script {
   }
 }
 
-/** 被扔下落地：根据冲击力决定是晕乎乎还是拍拍灰，然后走回摊位。 */
+/** 被扔下落地：根据冲击力决定是晕乎乎还是拍拍灰，然后走回家。 */
 export function* landed(ctx: ActorContext, impact: number): Script {
   const { motor, effects } = ctx;
   try {
@@ -454,11 +322,11 @@ export function* landed(ctx: ActorContext, impact: number): Script {
       expr(ctx, "neutral");
     }
     motor.setMark("sweat", null);
-    if (!ctx.scene.atStall(motor.root.x)) {
-      // 被扔到了摊位外面（全屏）：嘟囔一句，走回摊位。
-      yield* returnToStall(ctx);
+    if (!ctx.stage.atHome(motor.root.x)) {
+      // 被扔到了家外面（全屏）：嘟囔一句，走回去。
+      yield* returnHome(ctx);
     } else {
-      yield* walkTo(ctx, LAYOUT.homeX);
+      yield* walkTo(ctx, ctx.stage.home.x);
       motor.face(1);
     }
   } finally {
@@ -467,15 +335,16 @@ export function* landed(ctx: ActorContext, impact: number): Script {
 }
 
 /**
- * 从屏幕别处走回摊位（全屏时被扔远了）：沿屏幕地面走到摊位一头，再沿坡走进桌子后面。
- * 走得远就小跑着赶回去，回到摊位再接着干活或回凳子上坐着。
+ * 从屏幕别处走回家（全屏时被扔远了）：沿屏幕地面走到家的一头，再沿坡走进去（摊位上就是走进桌子后面）。
+ * 走得远就小跑着赶回去，回到家再接着干活或坐回去。
  */
-export function* returnToStall(ctx: ActorContext): Script {
-  const { motor, scene, effects } = ctx;
-  if (scene.atStall(motor.root.x)) return;
+export function* returnHome(ctx: ActorContext): Script {
+  const { motor, stage, effects } = ctx;
+  if (stage.atHome(motor.root.x)) return;
   try {
-    const fromLeft = motor.root.x < LAYOUT.minX;
-    const target = fromLeft ? LAYOUT.minX + 14 : LAYOUT.maxX - 14;
+    const { minX, maxX } = stage.home;
+    const fromLeft = motor.root.x < minX;
+    const target = fromLeft ? minX + 14 : maxX - 14;
     motor.lookAt(null);
     motor.face(fromLeft ? 1 : -1);
     const far = Math.abs(target - motor.root.x) > 120;
@@ -497,18 +366,18 @@ export function* returnToStall(ctx: ActorContext): Script {
 }
 
 // ---------------------------------------------------------------------------
-// 凳子：坐着等客
+// 坐着：等客、晃腿
 // ---------------------------------------------------------------------------
 
 /**
- * 走到桌子后面的小板凳边，蓄力一跳坐上去，坐稳了再转过来朝着摊子（等客）。
+ * 走到场景的座位边（摊位上是桌子后面的小板凳），蓄力一跳坐上去，坐稳了再转过来朝着摊子（等客）。
  * 坐着本身是运动层的状态（不是一段动画）：之后的小动作照常做，要干活时一走路就会先跳下来。
  */
 export function* goSit(ctx: ActorContext): Script {
-  const { motor, scene } = ctx;
+  const { motor, stage } = ctx;
   if (motor.sitting) return;
   try {
-    const seat = scene.stoolSeat();
+    const seat = stage.seat();
     const dir = Math.sign(seat.x - motor.root.x) || 1;
     const stand = seat.x - 13 * dir;
     motor.lookAt({ x: seat.x, y: seat.y + 8 });

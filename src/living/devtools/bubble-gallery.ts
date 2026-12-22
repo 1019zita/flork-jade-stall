@@ -13,6 +13,7 @@ import { LIVING_SPRITES } from "../scene/assets";
 import { Effects } from "../scene/effects";
 import type { BubbleSprite, BubbleText } from "../scene/bubble-art";
 import { LAYOUT, StallScene } from "../scene/stall-scene";
+import { StallPainter } from "../render/stall-painter";
 
 interface BubbleEntry {
   id: string;
@@ -101,14 +102,14 @@ export async function mountBubbleGallery(host: HTMLElement): Promise<void> {
   const cellScale = 2.4;
   cellCanvas.width = Math.round(cellW * dpr);
   cellCanvas.height = Math.round(132 * dpr);
-  const compositor = new Compositor(cellCanvas, sprites);
+  const compositor = new Compositor(cellCanvas, sprites, new StallPainter());
   compositor.painter.style.boil = 0;
 
-  const scene = new StallScene(1);
-  scene.attachSprites(sprites);
+  const stage = new StallScene(1);
+  stage.attachSprites(sprites);
   // 角色放在远端坐标，保证主场景桌凳不进入气泡预览视口。
   const rootPos = { x: -400, y: LAYOUT.floorY };
-  const motor = new CharacterMotor(scene.environment(), rootPos, { facing: 1, seed: 1 });
+  const motor = new CharacterMotor(stage.environment(), rootPos, { facing: 1, seed: 1 });
   motor.step(1 / 120);
   const effects = new Effects(new Rng(1));
   const cutPiece = makeSamplePiece("cut", "imperial_round");
@@ -145,7 +146,7 @@ export async function mountBubbleGallery(host: HTMLElement): Promise<void> {
       width: cellW,
       height: 132,
     };
-    const frame: Frame = { motor, scene, effects, time: 0, debug: false };
+    const frame: Frame<StallScene> = { motor, stage, effects, time: 0, debug: false };
     compositor.render(view, frame);
 
     ctx.drawImage(cellCanvas, x0 + 6, y0 + 24, cellW - 12, 126);

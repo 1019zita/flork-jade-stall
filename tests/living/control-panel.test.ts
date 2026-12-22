@@ -4,9 +4,8 @@ import { Rng } from "../../src/living/core/random";
 import { RECIPES, RESULT_IDS, RESULTS, type RecipeId, type ResultId } from "../../src/living/jade/catalog";
 import { nextFlowSteps } from "../../src/living/devtools/dev-panel";
 import { sampleBranch } from "../../src/living/devtools/jade-gallery";
-import type { ActorContext } from "../../src/living/motion/action-library";
 import { ActionRunner, type Script } from "../../src/living/motion/actions";
-import { craftStep, cutStone } from "../../src/living/motion/jade-actions";
+import { craftStep, cutStone, type StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
 import { Effects } from "../../src/living/scene/effects";
@@ -73,7 +72,7 @@ function makeShop(result: ResultId, seed = 5) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: ActorContext = { motor, scene, effects, rng };
+  const ctx: StallContext = { motor, stage: scene, effects, rng };
   const runner = new ActionRunner();
   const run = (script: Script, limit = 120): void => {
     runner.play("test", script, 0);
@@ -81,7 +80,7 @@ function makeShop(result: ResultId, seed = 5) {
       runner.step(DT);
       motor.step(DT);
       scene.update(DT, motor);
-      effects.update(DT);
+      effects.update(DT, scene.bounds());
     }
   };
   return { scene, ctx, run };

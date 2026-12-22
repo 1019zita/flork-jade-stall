@@ -1,6 +1,6 @@
 import type { Vec2 } from "../core/math";
 import type { Box } from "./props";
-import type { ScreenBounds } from "./stall-scene";
+import type { ScreenBounds } from "./stage";
 
 /** bubble_atlas.png 上的源矩形、尾尖（均为像素）和弹出稳定后的显示宽度（世界单位）。 */
 function cell(x: number, y: number, right: number, bottom: number, tipX: number, tipY: number, width: number) {
