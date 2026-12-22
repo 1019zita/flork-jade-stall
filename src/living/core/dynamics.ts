@@ -100,6 +100,12 @@ export class Dyn1 {
   kick(dv: number): void {
     this.v += dv;
   }
+
+  /** 连同参考系一起平移 `d`（当前值和上一步的目标一起挪，速度不变）：被别的东西带着走时，相对的运动照旧。 */
+  shift(d: number): void {
+    this.y += d;
+    this.xp += d;
+  }
 }
 
 export class Dyn2 {
@@ -138,5 +144,10 @@ export class Dyn2 {
   kick(dv: Vec2): void {
     this.x.kick(dv.x);
     this.y.kick(dv.y);
+  }
+
+  shift(d: Vec2): void {
+    this.x.shift(d.x);
+    this.y.shift(d.y);
   }
 }

@@ -295,6 +295,72 @@ describe("business actions run headless with the real motor and props", () => {
     }
   }, 60_000);
 
+  it("the shown product rides the tray: lifting the tray to show it or jolting the table never leaves it behind or unturned", () => {
+    const { scene, ctx } = makeShop("imperial_round", 17);
+    const tray = scene.props.tray;
+    const tick = (): void => {
+      ctx.actor.step(DT);
+      scene.update(DT, ctx.motor);
+      ctx.effects.update(DT, scene.bounds());
+    };
+    const watch = (name: string, script: Script, each: () => void): void => {
+      const runner = new ActionRunner();
+      runner.play(name, script, 0);
+      for (let t = 0; runner.busy && t < 120; t += DT) {
+        runner.step(DT);
+        tick();
+        each();
+      }
+    };
+    /** 托盘上那件（没被拿着的）离座位多远、转角和托盘的倾斜差多少。 */
+    const gap = (): { off: number; turn: number } | null => {
+      const p = scene.pieces.find((q) => !q.gone && !q.held && q.seated?.on === tray);
+      if (!p) return null;
+      const base = p.toWorld({ x: 0, y: 0 });
+      const seat = tray.point("seat");
+      return { off: Math.hypot(base.x - seat.x, base.y - seat.y), turn: Math.abs(p.tilt - tray.tilt) };
+    };
+
+    // 1) 加工到最后一步展示：老板单手把托盘端起来给人看（托盘一下子举得很快），成品一直坐在座位上。
+    watch("cutStone", cutStone(ctx), () => undefined);
+    scene.work.recipe = "rcp_cabochon_imperial";
+    let lifted = 0;
+    let worst = 0;
+    for (let i = 0; i < RECIPES.rcp_cabochon_imperial.stages.length; i += 1) {
+      watch(`craft-${i}`, craftStep(ctx), () => {
+        const g = gap();
+        if (!g || !tray.held) return;
+        lifted += 1;
+        worst = Math.max(worst, g.off);
+      });
+    }
+    expect(scene.work.stage).toBe("shown");
+    expect(lifted, "the tray was lifted with the product on it").toBeGreaterThan(60);
+    expect(worst, "product off its seat while the tray is lifted").toBeLessThan(0.05);
+
+    // 2) 桌子被震：托盘跳起来、转起来，成品跟着一起跳、一起转。
+    for (let t = 0; t < 1; t += DT) tick();
+    const home = { ...tray.pos };
+    scene.jolt(LAYOUT.trayShow.x + 40, 1.4);
+    let trayMoved = 0;
+    let trayTurned = 0;
+    let off = 0;
+    let turn = 0;
+    for (let t = 0; t < 2.5; t += DT) {
+      tick();
+      const g = gap();
+      expect(g, "the product stays seated on the tray").not.toBeNull();
+      trayMoved = Math.max(trayMoved, Math.hypot(tray.pos.x - home.x, tray.pos.y - home.y));
+      trayTurned = Math.max(trayTurned, Math.abs(tray.tilt));
+      off = Math.max(off, g!.off);
+      turn = Math.max(turn, g!.turn);
+    }
+    expect(trayMoved, "the jolt moved the tray").toBeGreaterThan(1);
+    expect(trayTurned, "the jolt turned the tray").toBeGreaterThan(0.05);
+    expect(off, "product off its seat while the tray bounces").toBeLessThan(0.05);
+    expect(turn, "product turned differently from the tray").toBeLessThan(0.01);
+  }, 60_000);
+
   it("stowing cutter, tray/product, and scrap under the table never flashes in front of the tablecloth", () => {
     const checkNoFlash = (scene: StallScene, ctx: StallContext, name: string, script: Script): void => {
       const runner = new ActionRunner();

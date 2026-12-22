@@ -573,14 +573,32 @@ export class StallScene implements Stage {
       if (motor.mode !== "ground" || this.clearOfTable(this.heldBox(side, motor))) this.handOver[side] = want;
     }
     const facing = motor.channel("facing");
-    // 放在别的道具上的工件：静止位置跟着那个道具（托盘被举起时成品随之起落，略有弹性滞后）。
-    for (const piece of this.pieces) {
-      if (piece.seated && !piece.held) piece.rest = piece.restFor(piece.seated.on.toWorld(piece.seated.at), piece.restAngle);
-    }
-    // 拿着的东西跟着那个人的那只手（老板或来买东西的人）。
+    // 先动自己放着的和拿在手里的（拿着的东西跟着那个人的那只手：老板或来买东西的人）……
+    const riders: JadePiece[] = [];
     for (const prop of this.allProps()) {
+      if (prop instanceof JadePiece && prop.seated && !prop.held) {
+        riders.push(prop);
+        continue;
+      }
       const h = prop.holder;
       prop.update(dt, h ? h.motor.handEnd(h.side) : null, h && h.motor !== motor ? h.motor.channel("facing") : facing);
+    }
+    // ……再动放在它们上面的（托盘上的成品、托槽里的原石、还嵌在料里的成品）：底下那件这一步动完了，上面的才原样跟上，
+    // 所以托盘举得再快成品也不落后。一层层往上：底下那件自己也坐在别的东西上时，等它先动。
+    const waiting = new Set<Prop>(riders);
+    while (waiting.size > 0) {
+      let moved = false;
+      for (const piece of riders) {
+        if (!waiting.has(piece) || waiting.has(piece.seated!.on)) continue;
+        piece.ride(dt);
+        waiting.delete(piece);
+        moved = true;
+      }
+      // 互相坐着（不该出现）：照常各自跟着，不卡住。
+      if (!moved) {
+        for (const piece of riders) if (waiting.has(piece)) piece.ride(dt);
+        break;
+      }
     }
     // 手电照到玉料：透光（翡翠行的“打灯看种水”）。
     const beam = this.beam();

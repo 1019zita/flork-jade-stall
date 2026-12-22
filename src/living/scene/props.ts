@@ -101,6 +101,8 @@ export class Prop {
   gone = false;
   /** 当前握点（图像像素）。工件可以换握点：从顶上抓起、放下时仍以底部着桌。 */
   grip: Vec2;
+  /** 放在别的道具上时，底下那件偏离它自己静止朝向的转角：静止转角从这里算起（托盘斜了，上面的东西跟着斜）。 */
+  protected restTilt = 0;
 
   private readonly posDyn: Dyn2;
   private readonly angleDyn: Dyn1;
@@ -160,6 +162,25 @@ export class Prop {
 
   get held(): boolean {
     return this.holder !== null;
+  }
+
+  /** 偏离自己静止朝向的转角（被拿着倾斜、被震得转起来）：放在它上面的东西跟着转这么多。 */
+  get tilt(): number {
+    return this.angle - (this.fx >= 0 ? this.restAngle : -this.restAngle);
+  }
+
+  /**
+   * 被底下的东西带着走：底下那件这一步把它上面的一点从 `from` 挪到 `to`、又转了 `turn`，
+   * 这件东西的位置、转角连同弹簧状态就原样跟着挪、跟着转（刚体，不滞后）；
+   * 它自己相对底下那件的偏差（刚放上去还没落稳、被震起来）留在弹簧里，照常回稳。
+   */
+  protected carry(from: Vec2, to: Vec2, turn: number): void {
+    const d = sub(add(to, rotate(sub(this.pos, from), turn)), this.pos);
+    this.pos = add(this.pos, d);
+    this.posDyn.shift(d);
+    this.angle += turn;
+    this.angleGoal += turn;
+    this.angleDyn.shift(turn);
   }
 
   /** 是否已静止在原位（可以再次被抓取）。 */
@@ -294,7 +315,7 @@ export class Prop {
         }
         this.pos.y -= this.lift;
       }
-      const restAngle = this.fx >= 0 ? this.restAngle : -this.restAngle;
+      const restAngle = (this.fx >= 0 ? this.restAngle : -this.restAngle) + this.restTilt;
       this.angleGoal += wrapAngle(restAngle - this.angleGoal);
       this.angle = this.angleDyn.step(dt, this.angleGoal);
     }

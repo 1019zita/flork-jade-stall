@@ -6,7 +6,7 @@
  * 每个工件只记录一个“材质空间 → 工件局部坐标”的仿射映射，所以切开、开窗、取料加工都不需要重新画图。
  */
 import { Dyn1, SPRING } from "../core/dynamics";
-import { distanceToPolyline, pointInPolygon, type Vec2 } from "../core/math";
+import { distanceToPolyline, pointInPolygon, wrapAngle, type Vec2 } from "../core/math";
 import { boxOf, Prop, type Box } from "../scene/props";
 import type { ProductKind } from "./catalog";
 import { bounds, centroid, splitPolygon, type Polygon } from "./geometry";
@@ -71,6 +71,12 @@ export interface ProductState {
   stand: number;
 }
 
+/** 放在哪件道具上、放在它图像上的哪一点。 */
+export interface Seat {
+  on: Prop;
+  at: Vec2;
+}
+
 let pieceCounter = 0;
 
 export class JadePiece extends Prop {
@@ -108,8 +114,13 @@ export class JadePiece extends Prop {
   cuts: Array<{ a: Vec2; n: Vec2 }> = [];
   /** 翻面动画的水平压缩（1 = 正常；穿过 0 时换面）。 */
   squeeze = 1;
-  /** 放在别的道具上（切石机托槽、展示托盘）：跟着它动，画在它之后。`at` 为那个道具上的图像坐标。 */
-  seated: { on: Prop; at: Vec2 } | null = null;
+  /**
+   * 放在别的道具上（切石机托槽、展示托盘、还嵌在料里的成品）：被它带着动（见 {@link ride}），画在它之后。
+   * `at` 为那个道具上的图像坐标。换座位就换一个新对象（不原地改），被带着走的记录据此重来。
+   */
+  seated: Seat | null = null;
+  /** 上一步被带着走时的座位：哪一个座位、座位的世界坐标、底下那件的倾斜（算这一步被带着挪了多少）。 */
+  private rode: { seated: Seat; at: Vec2; tilt: number } | null = null;
   /** 举起来对着光看（透光）。 */
   backlit = false;
   /** 去皮进度：切面上的皮壳一圈逐渐磨掉。 */
@@ -142,7 +153,34 @@ export class JadePiece extends Prop {
     return new JadePiece(stone, "raw", stone.shape.outline.map((p) => ({ ...p })), { a: w / 2, b: 0, c: 0, d: h / 2, e: 0, f: -h / 2 }, rest);
   }
 
+  /** 自己放着或拿在手里时每步更新：不再被谁带着走。 */
   override update(dt: number, hand: Vec2 | null, facing: number): void {
+    this.rode = null;
+    this.restTilt = 0;
+    this.advance(dt, hand, facing);
+  }
+
+  /**
+   * 放在别的道具上（`seated`、没被拿着）时代替 {@link update}，要在底下那件这一步动完之后调用：
+   * 底下那件挪了多少、转了多少，这件就原样跟着（刚体，托盘举得再快也不落后）；
+   * 刚放上去还没落稳、换了座位的那点偏差照常由弹簧收回。
+   */
+  ride(dt: number): void {
+    const seated = this.seated;
+    if (!seated) {
+      this.update(dt, null, 0);
+      return;
+    }
+    const at = seated.on.toWorld(seated.at);
+    const tilt = seated.on.tilt;
+    if (this.rode?.seated === seated) this.carry(this.rode.at, at, wrapAngle(tilt - this.rode.tilt));
+    this.rode = { seated, at, tilt };
+    this.restTilt = tilt;
+    this.rest = this.restFor(at, (this.fx >= 0 ? this.restAngle : -this.restAngle) + tilt);
+    this.advance(dt, null, 0);
+  }
+
+  private advance(dt: number, hand: Vec2 | null, facing: number): void {
     super.update(dt, hand, facing);
     this.turn.step(dt, this.turnGoal);
     this.wet.step(dt, this.wetGoal);
