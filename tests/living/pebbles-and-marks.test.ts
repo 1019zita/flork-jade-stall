@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { Brain } from "../../src/living/behavior/brain";
 import { StallRoutine } from "../../src/living/behavior/stall-routine";
 import { distance, pointInPolygon } from "../../src/living/core/math";
+import { Actor } from "../../src/living/cast/actor";
 import { Rng } from "../../src/living/core/random";
-import { landed } from "../../src/living/motion/action-library";
+import { actorContext, landed } from "../../src/living/motion/action-library";
 import { ActionRunner } from "../../src/living/motion/actions";
 import { EXPRESSIONS } from "../../src/living/motion/expressions";
 import type { StallContext } from "../../src/living/motion/jade-actions";
@@ -32,18 +33,18 @@ function makeWorld(seed = 9) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: StallContext = { motor, stage: scene, effects, rng };
+  const ctx: StallContext = actorContext(new Actor("host", motor), scene, effects, rng);
   const brain = new Brain(ctx, new StallRoutine(ctx));
   const step = (seconds = DT): void => {
     const n = Math.max(1, Math.round(seconds / DT));
     for (let i = 0; i < n; i += 1) {
       brain.update(DT, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
-      motor.step(DT);
+      ctx.actor.step(DT);
       scene.update(DT, motor);
       effects.update(DT, scene.bounds());
     }
   };
-  return { scene, stage: scene, motor, effects, ctx, brain, step };
+  return { scene, stage: scene, motor, host: ctx.actor, visitors: [], effects, ctx, brain, step };
 }
 
 function opBounds(ops: OpRecord[]): { x0: number; y0: number; x1: number; y1: number } {
@@ -137,7 +138,7 @@ describe("pebbles when picked up and swung", () => {
       const compositor = new Compositor(canvas as unknown as HTMLCanvasElement, new SpriteStore(), new StallPainter());
       const sampler = new VisualSampler(new StallPainter());
       const view: View = { scale: 2.6, ox: 480, oy: 420, dpr: 1, width: 1200, height: 700 };
-      const frame = (): Frame<StallScene> => ({ motor: w.motor, stage: w.scene, effects: w.effects, time: 1, debug: false });
+      const frame = (): Frame<StallScene> => ({ host: w.ctx.actor, visitors: [], stage: w.scene, effects: w.effects, time: 1, debug: false });
       const ctx = { pointer: false, focus: false, style: "ink", boil: 0.16 };
 
       sampler.sample(frame(), view, ctx);
@@ -460,7 +461,7 @@ describe("anger (💢) and sweat (💧) marks never overlap", () => {
     let maxOverlap = 0;
     for (let i = 0; i < 480 && runner.busy; i += 1) {
       runner.step(DT);
-      w.motor.step(DT);
+      w.ctx.actor.step(DT);
       w.scene.update(DT, w.motor);
       w.effects.update(DT, w.scene.bounds());
       const m = w.motor.markValues();
@@ -480,7 +481,7 @@ describe("anger (💢) and sweat (💧) marks never overlap", () => {
 
     w.motor.setExpression("annoyed");
     for (let i = 0; i < 120; i += 1) {
-      w.motor.step(DT);
+      w.ctx.actor.step(DT);
       const m = w.motor.markValues();
       expect(m.anger > 0.05 && m.sweat > 0.05).toBe(false);
     }
@@ -489,7 +490,7 @@ describe("anger (💢) and sweat (💧) marks never overlap", () => {
 
     w.motor.setExpression("worried");
     for (let i = 0; i < 120; i += 1) {
-      w.motor.step(DT);
+      w.ctx.actor.step(DT);
       const m = w.motor.markValues();
       expect(m.anger > 0.05 && m.sweat > 0.05).toBe(false);
     }
@@ -499,7 +500,7 @@ describe("anger (💢) and sweat (💧) marks never overlap", () => {
     w.motor.setExpression("neutral");
     let settled = false;
     for (let i = 0; i < 180; i += 1) {
-      w.motor.step(DT);
+      w.ctx.actor.step(DT);
       const s = w.motor.markValues().sweat;
       if (s === 0) settled = true;
       if (settled) expect(s).toBeLessThanOrEqual(0.02);

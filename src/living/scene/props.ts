@@ -1,5 +1,6 @@
 import { Dyn1, Dyn2, SPRING } from "../core/dynamics";
 import { add, rotate, sub, wrapAngle, type Vec2 } from "../core/math";
+import type { CharacterMotor } from "../motion/motor";
 import type { Side } from "../rig/flork-model";
 import type { Sprite } from "../render/images";
 import type { SpriteKey } from "./assets";
@@ -36,6 +37,17 @@ export interface PropSpec {
   extent?: Vec2[];
 }
 
+/** 谁的哪只手拿着道具：几个角色可以互相递东西，道具始终跟着那只手。 */
+export interface Hold {
+  readonly motor: CharacterMotor;
+  readonly side: Side;
+  /**
+   * 东西在这只手里相对持有者朝向的镜像：1 = 自己拿起来的（跟着他的朝向摆），
+   * -1 = 从面对面的人手里接过来的（接手那一刻画面上不翻面，之后跟着他转身一起转）。
+   */
+  readonly flip: 1 | -1;
+}
+
 /** 世界坐标的轴对齐包围盒。 */
 export interface Box {
   x0: number;
@@ -70,7 +82,7 @@ export class Prop {
   angle: number;
   /** 水平缩放（随持有者转身连续翻面）。 */
   fx = 1;
-  holder: Side | null = null;
+  holder: Hold | null = null;
   /** 拿着时前方的目标世界角度；null 用默认持握角。 */
   aim: number | null = null;
   /** 拿着时让前方始终指向某个世界点（优先于 `aim`）。 */
@@ -156,9 +168,26 @@ export class Prop {
     return !this.held && !this.riseSpeed && !this.lift && Math.hypot(this.pos.x - this.rest.x, this.pos.y - this.rest.y) < 0.8 && Math.hypot(v.x, v.y) < 4;
   }
 
-  attach(side: Side): void {
+  attach(motor: CharacterMotor, side: Side, flip: 1 | -1 = 1): void {
     this.lift = this.riseSpeed = 0;
-    this.holder = side;
+    this.holder = { motor, side, flip };
+  }
+
+  /**
+   * 从别人手里接过来：接手这一刻画面上一点不变——握点换成接手的那只手底下的那一点（不跳），
+   * 镜像按两人朝向的差别记下（面对面接过来不翻面）。
+   */
+  handTo(motor: CharacterMotor, side: Side): void {
+    const facing = Math.sign(motor.channel("facing")) || 1;
+    const flip = (Math.sign(this.fx) || 1) === facing ? 1 : -1;
+    this.regrip(this.toImage(motor.handEnd(side)));
+    this.attach(motor, side, flip);
+  }
+
+  /** 在这个角色手里（给了 `side` 就还要是那只手）。 */
+  heldBy(motor: CharacterMotor, side?: Side): boolean {
+    const h = this.holder;
+    return h !== null && h.motor === motor && (side === undefined || h.side === side);
   }
 
   /** 松手：道具从当前位置自然落到静止位置（`rest`）。 */
@@ -235,12 +264,13 @@ export class Prop {
   }
 
   /**
-   * 每步更新。`hand` 为持有者手的末端；`facing` 为持有者当前的连续面朝值。
+   * 每步更新。`hand` 为持有者手的末端；`facing` 为持有者当前的连续面朝值（没人拿着时不用）。
    */
   update(dt: number, hand: Vec2 | null, facing: number): void {
     if (this.holder !== null && hand) {
       this.pos = { ...hand };
-      const face = Math.abs(facing) < 0.06 ? 0.06 * Math.sign(facing || 1) : Math.max(-1, Math.min(1, facing));
+      const f = facing * this.holder.flip;
+      const face = Math.abs(f) < 0.06 ? 0.06 * Math.sign(f || 1) : Math.max(-1, Math.min(1, f));
       this.fx = face;
       const mirror = Math.sign(this.fx);
       const target = this.aimAt?.() ?? null;

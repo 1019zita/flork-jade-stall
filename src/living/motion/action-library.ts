@@ -1,9 +1,11 @@
 import { SPRING, type SpringSpec } from "../core/dynamics";
-import { add, type Vec2 } from "../core/math";
+import { add, clamp, type Vec2 } from "../core/math";
 import type { Rng } from "../core/random";
-import type { Side } from "../rig/flork-model";
+import type { Actor } from "../cast/actor";
+import { SIDES, type Side } from "../rig/flork-model";
 import type { Effects } from "../scene/effects";
 import type { Prop } from "../scene/props";
+import type { Speech } from "../scene/speech";
 import type { Stage } from "../scene/stage";
 import { until, type Script, type Wait } from "./actions";
 import type { ExpressionId } from "./expressions";
@@ -12,12 +14,23 @@ import type { Channel, CharacterMotor, HandLayer } from "./motor";
 /**
  * 动作脚本能接触到的一切。脚本只“下目标、等条件”，从不逐帧写坐标。
  * 通用动作只认 Stage 接口；某个形态自己的动作（摊位的看石、切石……）用 `ActorContext<StallScene>`。
+ * 用 {@link actorContext} 搭：`motor`、`speech` 就是 `actor` 自己的。
  */
 export interface ActorContext<S extends Stage = Stage> {
+  /** 演这个动作的角色。 */
+  actor: Actor;
+  /** 他的身体（= actor.motor）。 */
   motor: CharacterMotor;
+  /** 他的气泡（= actor.speech）。 */
+  speech: Speech;
   stage: S;
+  /** 全场共用的粒子、石子。 */
   effects: Effects;
   rng: Rng;
+}
+
+export function actorContext<S extends Stage>(actor: Actor, stage: S, effects: Effects, rng: Rng): ActorContext<S> {
+  return { actor, motor: actor.motor, speech: actor.speech, stage, effects, rng };
 }
 
 type Point = Vec2 | (() => Vec2);
@@ -67,7 +80,7 @@ export function* grab(ctx: ActorContext, side: Side, prop: Prop): Generator<Wait
   motor.override(spreadOf(side), null);
   if (!arrived) return false;
   motor.override(gripOf(side), 1);
-  prop.attach(side);
+  prop.attach(motor, side);
   motor.kick(gripOf(side), 4);
   yield 0.14;
   return true;
@@ -88,33 +101,69 @@ export function* place(ctx: ActorContext, side: Side, prop: Prop): Script {
   motor.releaseHand(side);
 }
 
+/** 空手钉在固定世界点上就不能走路：先放开。跟随道具的目标（如扶着另一只手拿的机器）保留。 */
+function freeHandsToWalk(ctx: ActorContext): void {
+  for (const side of SIDES) {
+    const goal = ctx.motor.handGoal(side);
+    if (goal.kind !== "world" || !goal.pinned) continue;
+    if (ctx.stage.allProps().some((p) => p.heldBy(ctx.motor, side))) continue;
+    ctx.motor.releaseHand(side);
+  }
+}
+
 /**
  * 走到 x（到达或超时返回）。超时至少够按步速走完这段路：全屏时人可能在屏幕另一头，
  * 各个动作给的超时是按摊位里的距离定的。
  */
 export function* walkTo(ctx: ActorContext, x: number, timeout = 8): Script {
   timeout = Math.max(timeout, Math.abs(x - ctx.motor.root.x) / 38 + 1.5);
-  // 空手钉在固定世界点上就不能走路：先放开。跟随道具的目标（如扶着另一只手拿的机器）保留。
-  for (const side of ["L", "R"] as const) {
-    const goal = ctx.motor.handGoal(side);
-    if (goal.kind !== "world" || !goal.pinned) continue;
-    if (ctx.stage.allProps().some((p) => p.holder === side)) continue;
-    ctx.motor.releaseHand(side);
-  }
+  freeHandsToWalk(ctx);
   ctx.motor.walkTo(x);
   yield null;
   yield* until(() => !ctx.motor.walking, timeout);
   ctx.motor.stopWalking();
 }
 
+/**
+ * 走到一个会挪动的地方（`x()` 每帧重读）：到了返回 true；超时、或者 `each()`（每帧问一次）说不走了，
+ * 就停下返回 false。
+ * 全屏时场景可以被拖走：走在屏幕地面上的人留在屏幕原地，他要去的地方（摊位的一头）却跟着场景走了，
+ * 所以每帧对一下，目标挪了就改道。
+ */
+export function* walkToSpot(
+  ctx: ActorContext,
+  x: () => number,
+  options: { timeout?: number; each?: () => boolean } = {},
+): Generator<Wait, boolean, number> {
+  const { motor } = ctx;
+  const timeout = options.timeout ?? 30;
+  freeHandsToWalk(ctx);
+  let t = 0;
+  for (;;) {
+    const goal = clamp(x(), motor.env.minX, motor.env.maxX);
+    const heading = motor.walkGoal;
+    if (heading === null && Math.abs(motor.root.x - goal) < 1.5) return true;
+    if (t >= timeout || (options.each && !options.each())) {
+      motor.stopWalking();
+      return false;
+    }
+    if (heading === null || Math.abs(heading - goal) > 0.5) motor.walkTo(goal);
+    t += yield null;
+  }
+}
+
 export function expr(ctx: ActorContext, id: ExpressionId): void {
   ctx.motor.setExpression(id);
 }
 
-/** 所有动作共用的收尾：松手、道具归位、表情复原（场景那边要复原的由场景自己管）。被打断时同样执行。 */
+/**
+ * 所有动作共用的收尾：松手、道具归位、表情复原（场景那边要复原的由场景自己管）。被打断时同样执行。
+ * 别人手里的东西不碰：老板的动作被打断，买主手里的成品照样拿着。
+ */
 export function cleanup(ctx: ActorContext): void {
   const { motor, stage } = ctx;
   for (const prop of stage.allProps()) {
+    if (prop.holder && !prop.heldBy(motor)) continue;
     prop.on = false;
     prop.aim = null;
     prop.aimAt = null;
@@ -129,6 +178,24 @@ export function cleanup(ctx: ActorContext): void {
   motor.talk(0);
   motor.clearOverrides();
   motor.setExpression("neutral");
+}
+
+/**
+ * 收尾但不撒手：表情、视线、朝向复原，空着的手放下；拿着东西的那只手接着拿着（握紧、手位不变）。
+ * 来访的人演完一段、要带着买到的东西走出画面，就用这个代替 {@link cleanup}。
+ */
+export function settle(ctx: ActorContext): void {
+  const { motor, stage } = ctx;
+  motor.lockFacing(null);
+  motor.lookAt(null);
+  motor.stopWalking();
+  motor.talk(0);
+  motor.clearOverrides();
+  motor.setExpression("neutral");
+  for (const side of SIDES) {
+    if (stage.allProps().some((p) => p.heldBy(motor, side))) motor.override(gripOf(side), 1);
+    else motor.releaseHand(side);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -230,14 +297,14 @@ export function* doze(ctx: ActorContext): Script {
 
 /** 挥手打招呼。 */
 export function* wave(ctx: ActorContext, toward: Point): Script {
-  const { motor, effects } = ctx;
+  const { motor, speech } = ctx;
   const at = typeof toward === "function" ? toward : () => toward;
   try {
     motor.lockFacing(at().x >= motor.root.x ? 1 : -1);
     motor.lookAt(at());
     expr(ctx, "happy");
     motor.override("spreadR", 1);
-    effects.say({ text: "hi!" }, 1.6);
+    speech.say({ text: "hi!" }, 1.6);
     for (let i = 0; i < 5; i += 1) {
       holdLocal(ctx, "R", { x: i % 2 === 0 ? 46 : 32, y: -84 }, SPRING.gesture);
       yield 0.22;
@@ -282,7 +349,7 @@ export function* startled(ctx: ActorContext): Script {
 
 /** 被戳：按次数升级反应——疑惑 → 吓一跳 → 生气。 */
 export function* poked(ctx: ActorContext, level: number, at: Vec2): Script {
-  const { motor, effects } = ctx;
+  const { motor, speech } = ctx;
   try {
     motor.lookAt(at);
     motor.kick("squash", 3.2);
@@ -296,7 +363,7 @@ export function* poked(ctx: ActorContext, level: number, at: Vec2): Script {
       yield 1;
     } else {
       expr(ctx, "annoyed");
-      effects.say({ text: level > 4 ? "!!!" : "hey!" }, 1.3);
+      speech.say({ text: level > 4 ? "!!!" : "hey!" }, 1.3);
       yield 1.5;
     }
   } finally {
@@ -306,7 +373,7 @@ export function* poked(ctx: ActorContext, level: number, at: Vec2): Script {
 
 /** 被扔下落地：根据冲击力决定是晕乎乎还是拍拍灰，然后走回家。 */
 export function* landed(ctx: ActorContext, impact: number): Script {
-  const { motor, effects } = ctx;
+  const { motor, speech } = ctx;
   try {
     if (impact > 520) {
       expr(ctx, "dizzy");
@@ -314,7 +381,7 @@ export function* landed(ctx: ActorContext, impact: number): Script {
       yield 1.6;
       motor.setMark("sweat", null);
       expr(ctx, "annoyed");
-      effects.say({ text: "hmph" }, 1.2);
+      speech.say({ text: "hmph" }, 1.2);
       yield 1;
     } else {
       expr(ctx, "shocked");
@@ -339,7 +406,7 @@ export function* landed(ctx: ActorContext, impact: number): Script {
  * 走得远就小跑着赶回去，回到家再接着干活或坐回去。
  */
 export function* returnHome(ctx: ActorContext): Script {
-  const { motor, stage, effects } = ctx;
+  const { motor, speech, stage } = ctx;
   if (stage.atHome(motor.root.x)) return;
   try {
     const { minX, maxX } = stage.home;
@@ -350,7 +417,7 @@ export function* returnHome(ctx: ActorContext): Script {
     const far = Math.abs(target - motor.root.x) > 120;
     if (far) {
       expr(ctx, "annoyed");
-      effects.say({ text: "..." }, 1.1);
+      speech.say({ text: "..." }, 1.1);
       yield 0.5;
       motor.pace = 1.7;
     }
@@ -421,13 +488,13 @@ export function* swingLegs(ctx: ActorContext): Script {
 
 /** 等客：望望摊子前面、冒个“等客中…”的气泡，再望望另一边。 */
 export function* waitForCustomers(ctx: ActorContext): Script {
-  const { motor, effects, rng } = ctx;
+  const { motor, speech, rng } = ctx;
   if (!motor.seated) return;
   try {
     const head = motor.geometry.head.center;
     motor.lookAt({ x: head.x - rng.range(50, 130), y: head.y + 24 });
     yield 0.9;
-    effects.say({ sprite: "bubbleWaiting" }, 2.6);
+    speech.say({ sprite: "bubbleWaiting" }, 2.6);
     motor.legSwing = 0.6;
     yield 1.6;
     motor.lookAt({ x: head.x + rng.range(40, 120), y: head.y + 12 });

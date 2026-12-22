@@ -1,5 +1,6 @@
 import type { Brain } from "../behavior/brain";
 import type { Routine } from "../behavior/routine";
+import type { Visit } from "../cast/director";
 import type { PanelHooks } from "../devtools/dev-panel";
 import type { ActorContext } from "../motion/action-library";
 import type { StagePainter } from "../render/stage-painter";
@@ -9,7 +10,7 @@ import type { Stage } from "../scene/stage";
 export type FormPanel = Pick<PanelHooks, "business" | "onBranch" | "onRecipe">;
 
 /**
- * 一个形态 = 场景 + 画法 + 本职工作（+ 控制台里它自己的部分）。
+ * 一个形态 = 场景 + 画法 + 本职工作 + 来访的戏（+ 控制台里它自己的部分）。
  * 应用外壳只通过这里和形态打交道：A 形态是赌石摊（stall-form.ts），以后的 B 形态（程序员工位）照这个接口再写一份。
  */
 export interface Form<S extends Stage = Stage> {
@@ -19,6 +20,8 @@ export interface Form<S extends Stage = Stage> {
   readonly painter: StagePainter<S>;
   /** 这个形态的本职工作（大脑空闲时推进）。 */
   routine(ctx: ActorContext<S>): Routine;
+  /** 别的 Flork 会来演的戏（导演按它们安排来访，cast/director.ts）。 */
+  visits(): readonly Visit<S>[];
   panel(brain: Brain): FormPanel;
   /** 调试读数：工作进度（可以多行）。 */
   status(): string;

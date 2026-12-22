@@ -1,10 +1,12 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Brain } from "../behavior/brain";
+import { Actor } from "../cast/actor";
+import { Director } from "../cast/director";
 import { clamp, distance, distanceToPolyline, pointInPolygon, type Vec2 } from "../core/math";
 import { Rng } from "../core/random";
 import { ContactSheet } from "../devtools/contact-sheet";
 import { ControlPanel, type PanelPlacement } from "../devtools/dev-panel";
-import type { ActorContext } from "../motion/action-library";
+import { actorContext } from "../motion/action-library";
 import { CharacterMotor } from "../motion/motor";
 import { Compositor, type Frame, type View } from "../render/compositor";
 import { FollowRect, type PixelRect } from "../render/follow-canvas";
@@ -63,7 +65,8 @@ interface PointerState {
  * 全屏透明（docs/HOW-IT-WORKS.md §3）：窗口铺满显示器工作区，场景（摊位）立在屏幕底边（任务栏上沿）上，可以按住桌子左右拖；
  * 角色可以被拎到屏幕任何地方甩、扔，落到屏幕地面上再自己走回去。画布只铺在有内容的地方。
  *
- * 外壳和形态无关：场景、画法、本职工作都来自 {@link Form}（现在只有 A 形态赌石摊）。
+ * 外壳和形态无关：场景、画法、本职工作、来访的戏都来自 {@link Form}（现在只有 A 形态赌石摊）。
+ * 每一步：主角的大脑 → 导演（来访的人的戏）→ 各人的身体 → 场景 → 特效。
  */
 export class LivingApp {
   private canvas!: HTMLCanvasElement;
@@ -78,9 +81,13 @@ export class LivingApp {
   private readonly sprites = new SpriteStore();
   private form!: Form;
   private stage!: Stage;
+  /** 主角和他的身体（= actor.motor）。 */
+  private actor!: Actor;
   private motor!: CharacterMotor;
   private effects!: Effects;
   private brain!: Brain;
+  /** 安排别的 Flork 来访（形态给的戏）。 */
+  private director!: Director;
   private compositor!: Compositor;
   private shell!: WindowShell;
   private passthrough: PassthroughController | null = null;
@@ -147,10 +154,14 @@ export class LivingApp {
     this.motor = new CharacterMotor(stage.environment(), { x: home.x, y: home.floorY - GROUND_OFFSET }, { facing: home.facing, seed });
     // 开张时坐着（摊位上是桌子后面的凳子，等客；开始干活时再跳下来）。
     this.motor.seatAt(stage.seat());
+    this.actor = new Actor("host", this.motor);
     this.effects = new Effects(rng);
-    const ctx: ActorContext = { motor: this.motor, stage, effects: this.effects, rng };
+    const ctx = actorContext(this.actor, stage, this.effects, rng);
     this.brain = new Brain(ctx, this.form.routine(ctx));
     this.brain.autonomy = !params.has("still");
+    // 导演用自己的随机数（种子由主种子派生）：没有来访时主角的表演和以前一模一样。`?novisits` 关掉来访。
+    this.director = new Director(ctx, this.brain, this.form.visits(), Math.imul(seed, 0x9e3779b1) ^ 0x5bd1e995);
+    this.director.enabled = !params.has("novisits");
     this.brain.onForceRelease = () => this.forceReleasePointer();
     this.motor.events.landed = (impact, at) => {
       this.effects.puff({ x: at.x, y: stage.floorAt(at.x) }, Math.min(1.5, impact / 600));
@@ -183,6 +194,7 @@ export class LivingApp {
           this.motor.setExpression(id);
         },
         onAction: (name) => this.brain.perform(name),
+        visit: (name) => this.director.stageVisit(name),
         autonomy: { label: "自己忙", get: () => this.brain.autonomy, set: (v) => (this.brain.autonomy = v) },
         speed: { get: () => this.slowmo, set: (v) => (this.slowmo = v) },
         toggles: [
@@ -196,6 +208,7 @@ export class LivingApp {
             get: () => this.compositor.painter.style.boil > 0,
             set: (v) => (this.compositor.painter.style.boil = v ? 0.16 : 0),
           },
+          { label: "来客", get: () => this.director.enabled, set: (v) => (this.director.enabled = v) },
           { label: "调试叠加", get: () => this.debug, set: (v) => (this.debug = v) },
           { label: "省电节拍", get: () => this.pacingEnabled, set: (v) => (this.pacingEnabled = v) },
         ],
@@ -306,8 +319,8 @@ export class LivingApp {
     return { live: this.live, ticksPerSecond: this.pace.tps, presentsPerSecond: this.pace.pps };
   }
 
-  private frameState(): Frame {
-    return { motor: this.motor, stage: this.stage, effects: this.effects, time: this.time, debug: this.debug };
+  private frameState(debug = this.debug): Frame {
+    return { host: this.actor, visitors: this.director.visitors, stage: this.stage, effects: this.effects, time: this.time, debug };
   }
 
   /** 本拍画布该铺在哪里（设备像素）：只铺在有内容的地方（场景 + 角色 + 特效），跟着内容长大、回落。 */
@@ -385,6 +398,11 @@ export class LivingApp {
     return `${this.time.toFixed(2)} ${this.brain.state} ${this.motor.expression.id} x=${this.motor.root.x.toFixed(1)} lean=${this.motor.channel("lean").toFixed(2)} eR=${r.distance.toFixed(1)} | ${this.form.phase()}`;
   }
 
+  /** 调试（控制台 `__living.visit("buyer")`）：现在就安排这一场来访（没人在台上、它也能演时）。返回是否开演。 */
+  visit(name: string): boolean {
+    return this.director.stageVisit(name);
+  }
+
   /** 调试（控制台 `__living.focus(170, 160, 6)`）：镜头对准世界点放大（画布铺满窗口）；`unfocus()` 恢复。 */
   focus(cx: number, cy: number, scale: number): void {
     const v = this.view;
@@ -402,7 +420,7 @@ export class LivingApp {
       this.focus(cx, cy, scale);
       this.placeCanvas(this.fullRect());
       const view = this.focusView ?? this.view;
-      this.compositor.render(view, { motor: this.motor, stage: this.stage, effects: this.effects, time: this.time, debug: false });
+      this.compositor.render(view, this.frameState(false));
       this.pacer.reset();
     },
   });
@@ -419,7 +437,9 @@ export class LivingApp {
       distance(this.cursor, head.center) < 22 &&
       this.cursor.y < head.center.y + 10;
     this.brain.update(dt, { cursor: this.cursor, cursorIdle, cursorSpeed: this.cursorSpeed, overHead });
-    this.motor.step(dt);
+    this.director.update(dt);
+    this.actor.step(dt);
+    for (const visitor of this.director.visitors) visitor.step(dt);
     this.stage.update(dt, this.motor);
     this.effects.update(dt, this.stage.bounds());
   }
@@ -488,6 +508,8 @@ export class LivingApp {
     this.applyScreen();
     const dWorld = dPx / v.scale;
     this.effects.shiftX(-dWorld);
+    // 来访的人走在屏幕地面上：留在屏幕原地（他们要去的摊位一头跟着场景走，脚本每帧改道）。
+    this.director.shiftX(-dWorld);
     if (this.stage.spinRecovery || !this.stage.atHome(this.motor.root.x) || this.motor.mode !== "ground") {
       this.motor.shiftX(-dWorld);
     } else {
@@ -515,6 +537,7 @@ export class LivingApp {
       const geo = this.motor.geometry;
       return distanceToPolyline(p, geo.arms[side].points) < geo.lineWidth * 0.5 + pad + 2;
     },
+    holds: (prop) => prop.heldBy(this.motor),
   };
 
   private hitFlork(p: Vec2, pad: number): boolean {
@@ -527,7 +550,7 @@ export class LivingApp {
       if (distanceToPolyline(p, geo.legs[side].points) < limbPad) return true;
     }
     for (const prop of this.stage.allProps()) {
-      if (!prop.holder) continue;
+      if (!prop.heldBy(this.motor)) continue;
       if (prop instanceof JadePiece) {
         if (prop.hit(p, pad)) return true;
         continue;

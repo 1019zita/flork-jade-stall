@@ -2,6 +2,7 @@
  * 开发用气泡校对页，逐条走与实际营业相同的绘制流程。
  * 仅在本地开发模式下打开 `?bubbles`（可选 `&zoom=2`）。
  */
+import { Actor } from "../cast/actor";
 import { Rng } from "../core/random";
 import type { ResultId } from "../jade/catalog";
 import { createStone } from "../jade/material";
@@ -111,6 +112,8 @@ export async function mountBubbleGallery(host: HTMLElement): Promise<void> {
   const rootPos = { x: -400, y: LAYOUT.floorY };
   const motor = new CharacterMotor(stage.environment(), rootPos, { facing: 1, seed: 1 });
   motor.step(1 / 120);
+  const flork = new Actor("host", motor);
+  const { speech } = flork;
   const effects = new Effects(new Rng(1));
   const cutPiece = makeSamplePiece("cut", "imperial_round");
   const prodPiece = makeSamplePiece("product", "imperial_round");
@@ -131,11 +134,11 @@ export async function mountBubbleGallery(host: HTMLElement): Promise<void> {
     ctx.fill();
     ctx.stroke();
 
-    if (entry.content.piece === "cut") effects.say({ piece: cutPiece }, 5);
-    else if (entry.content.piece === "product") effects.say({ piece: prodPiece }, 5);
-    else if (entry.content.sprite) effects.say({ sprite: entry.content.sprite }, 5);
-    else effects.say({ text: entry.content.text }, 5);
-    effects.bubble!.pop.reset(1);
+    if (entry.content.piece === "cut") speech.say({ piece: cutPiece }, 5);
+    else if (entry.content.piece === "product") speech.say({ piece: prodPiece }, 5);
+    else if (entry.content.sprite) speech.say({ sprite: entry.content.sprite }, 5);
+    else speech.say({ text: entry.content.text }, 5);
+    speech.bubble!.pop.reset(1);
 
     const headTop = motor.geometry.head.top;
     const view: View = {
@@ -146,7 +149,7 @@ export async function mountBubbleGallery(host: HTMLElement): Promise<void> {
       width: cellW,
       height: 132,
     };
-    const frame: Frame<StallScene> = { motor, stage, effects, time: 0, debug: false };
+    const frame: Frame<StallScene> = { host: flork, visitors: [], stage, effects, time: 0, debug: false };
     compositor.render(view, frame);
 
     ctx.drawImage(cellCanvas, x0 + 6, y0 + 24, cellW - 12, 126);

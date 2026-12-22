@@ -1,7 +1,7 @@
+import type { Actor } from "../cast/actor";
 import type { Vec2 } from "../core/math";
 import { JadePainter } from "../jade/jade-painter";
 import { JadePiece } from "../jade/piece";
-import type { CharacterMotor } from "../motion/motor";
 import { SIDES, type Side } from "../rig/flork-model";
 import type { Effects, Pebble } from "../scene/effects";
 import { DETAIL_BUBBLES, ICON_BUBBLES, placeBubble, WORD_BUBBLES } from "../scene/bubble-art";
@@ -28,7 +28,10 @@ export interface View {
 export type RenderStyle = "ink" | "pixel";
 
 export interface Frame<S extends Stage = Stage> {
-  motor: CharacterMotor;
+  /** 主角：形态的本职工作由他做，前景层级和彩蛋恢复都跟着他。 */
+  host: Actor;
+  /** 来访的角色，按出场顺序（常常没有）。 */
+  visitors: readonly Actor[];
   stage: S;
   effects: Effects;
   time: number;
@@ -61,7 +64,8 @@ function boulderCenter(p: Pebble, bounds: ScreenBounds, sx: number, sy: number):
  * 合成：场景画家先按场景的深度规则画好场景和角色，再在上面画石子、粒子、漫画标记、气泡、调试叠加。
  *
  * 层序（后 → 前）：场景与角色（{@link StagePainter}，摊位见 stall-painter）→ 石子/巨石 → 粒子
- *                  → 彩蛋恢复时的角色（压在一切之上）→ 漫画标记 → 气泡 → 调试。
+ *                  → 彩蛋恢复时的主角（压在一切之上）→ 漫画标记 → 气泡 → 调试。
+ * 漫画标记和气泡每个角色各一份，先主角、再按出场顺序画访客。
  */
 export class Compositor<S extends Stage = Stage> {
   readonly painter = new CharacterPainter();
@@ -109,23 +113,22 @@ export class Compositor<S extends Stage = Stage> {
   }
 
   private draw(ctx: CanvasRenderingContext2D, view: View, frame: Frame<S>): void {
-    const { motor, stage, effects } = frame;
-    const geo = motor.geometry;
+    const { host, stage, effects } = frame;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.setTransform(view.dpr * view.scale, 0, 0, view.dpr * view.scale, view.dpr * view.ox, view.dpr * view.oy);
 
-    // 彩蛋震飞到前排后，前景、巨石与碎屑都不能遮住扶膝和擦嘴：角色这一遍挪到最后。
+    // 彩蛋震飞到前排后，前景、巨石与碎屑都不能遮住扶膝和擦嘴：主角这一遍挪到最后。
     const spin = stage.spinRecovery;
     const late: { actor: (() => void) | null } = { actor: null };
     const kit: PaintKit = {
       character: this.painter,
       jade: this.jade,
       sprites: this.sprites,
-      shadow: () => this.drawShadow(ctx, frame),
-      actor: (arm, skip) => {
-        const pass = (): void => this.drawActor(ctx, frame, arm, skip);
-        if (spin) late.actor = pass;
+      shadow: (actor) => this.drawShadow(ctx, actor),
+      actor: (actor, arm, skip) => {
+        const pass = (): void => this.drawActor(ctx, frame, actor, arm, skip);
+        if (spin && actor === host) late.actor = pass;
         else pass();
       },
     };
@@ -145,19 +148,19 @@ export class Compositor<S extends Stage = Stage> {
       drawSprite(ctx, sprite, p.pos, { x: sprite.width / 2, y: sprite.height / 2 }, p.size / sprite.width, p.angle, 1, Math.min(1, fade * 2.5));
     }
     if (spin) {
-      paintSpin(ctx, spin, geo, stage.floorAt(motor.root.x), this.painter.style.ink);
+      paintSpin(ctx, spin, host.motor.geometry, stage.floorAt(host.motor.root.x), this.painter.style.ink);
       late.actor?.();
     }
-    this.marks.paint(ctx, geo, motor.markValues(), frame.time);
-    this.drawBubble(ctx, frame);
+    for (const actor of [host, ...frame.visitors]) this.marks.paint(ctx, actor.motor.geometry, actor.motor.markValues(), frame.time);
+    for (const actor of [host, ...frame.visitors]) this.drawBubble(ctx, frame, actor);
 
     if (frame.debug) this.drawDebug(ctx, frame);
   }
 
   /** 影子：落在角色正下方的地面上，离地越高越小越淡。 */
-  private drawShadow(ctx: CanvasRenderingContext2D, frame: Frame<S>): void {
-    const { motor, stage } = frame;
-    const floorY = stage.floorAt(motor.root.x);
+  private drawShadow(ctx: CanvasRenderingContext2D, actor: Actor): void {
+    const { motor } = actor;
+    const floorY = actor.groundY();
     const lift = Math.max(0, floorY - (motor.root.y + 26.3 * motor.scale));
     const shadowK = Math.max(0, 1 - lift / 160);
     ctx.save();
@@ -173,10 +176,10 @@ export class Compositor<S extends Stage = Stage> {
    * 角色：腿 → 身后的手臂 → 身体 → 身前的手臂。`skip` 的手臂由场景画在别的层里。
    * 擦嘴时右手在脸前，嘴角那滴彩虹画在身体和手之间。
    */
-  private drawActor(ctx: CanvasRenderingContext2D, frame: Frame<S>, arm: (side: Side) => void, skip: (side: Side) => boolean): void {
-    const { motor, stage, time } = frame;
-    const geo = motor.geometry;
-    const spin = stage.spinRecovery;
+  private drawActor(ctx: CanvasRenderingContext2D, frame: Frame<S>, actor: Actor, arm: (side: Side) => void, skip: (side: Side) => boolean): void {
+    const { time } = frame;
+    const geo = actor.motor.geometry;
+    const spin = actor === frame.host ? frame.stage.spinRecovery : null;
     ctx.save();
     ctx.globalCompositeOperation = "source-atop";
     this.painter.legHalo(ctx, geo, time);
@@ -194,7 +197,7 @@ export class Compositor<S extends Stage = Stage> {
    * 全屏时画布只铺在这个范围上：GPU 填充和窗口合成的代价跟内容大小成正比，而不是跟屏幕大小。
    */
   contentBounds(frame: Frame<S>): Box {
-    const { motor, stage, effects } = frame;
+    const { stage, effects } = frame;
     const box: Box = { ...this.stagePainter.bounds(frame) };
     const add = (x0: number, y0: number, x1: number, y1: number): void => {
       box.x0 = Math.min(box.x0, x0);
@@ -202,6 +205,24 @@ export class Compositor<S extends Stage = Stage> {
       box.x1 = Math.max(box.x1, x1);
       box.y1 = Math.max(box.y1, y1);
     };
+    for (const actor of [frame.host, ...frame.visitors]) this.addActorBounds(frame, actor, add);
+    for (const p of effects.particles) {
+      const r = Math.max(4, p.size) + 2;
+      add(p.pos.x - r, p.pos.y - r, p.pos.x + r, p.pos.y + r);
+    }
+    const pebbleFloor = stage.bounds().floor;
+    for (const p of effects.pebbles) {
+      const r = p.radius * (p.isBoulder ? 1.2 : 1) + 4;
+      add(p.pos.x - r, p.pos.y - r, p.pos.x + r, Math.max(p.pos.y + r, pebbleFloor + 3));
+    }
+    return box;
+  }
+
+  /** 一个角色占的范围：身体和四肢、周围的漫画标记、头顶的气泡（预留着）、影子、彩蛋恢复时的嘴边彩虹。 */
+  private addActorBounds(frame: Frame<S>, actor: Actor, add: (x0: number, y0: number, x1: number, y1: number) => void): void {
+    const { stage } = frame;
+    const { motor } = actor;
+    const host = actor === frame.host;
     const geo = motor.geometry;
     const pts = [...geo.contour, ...geo.arms.L.points, ...geo.arms.R.points, ...geo.legs.L.points, ...geo.legs.R.points];
     let fx0 = Infinity;
@@ -218,28 +239,18 @@ export class Compositor<S extends Stage = Stage> {
     add(fx0 - 26, fy0 - 30, fx1 + 26, fy1 + 6);
     // 头顶右上方的气泡：没有气泡也预留着，免得每冒一个气泡画布就要重新分配一次。
     const top = geo.head.top;
-    // 气泡靠右时往左移，举石时上移，还要留出弹簧过冲的空间。
-    const obstacle = stage.bubbleObstacle();
+    // 气泡靠右时往左移，主角举石时上移，还要留出弹簧过冲的空间。
+    const obstacle = host ? stage.bubbleObstacle() : undefined;
     const ceiling = obstacle ? Math.min(top.y, obstacle.y0) : top.y;
     add(Math.min(top.x - 8, (stage.screen?.right ?? Infinity) - 68), ceiling - 64, top.x + 76, top.y + 6);
     // 影子。
-    const floorY = stage.floorAt(motor.root.x);
+    const floorY = actor.groundY();
     add(motor.root.x - 26, floorY - 4, motor.root.x + 26, floorY + 5);
-    if (stage.spinRecovery) {
+    if (host && stage.spinRecovery) {
       const { mouth, mirror, scale } = geo.head;
       const splashX = mouth.x + mirror * 48 * scale;
       add(splashX - 30 * scale, mouth.y - 26 * scale, splashX + 30 * scale, floorY + 6 * scale);
     }
-    for (const p of effects.particles) {
-      const r = Math.max(4, p.size) + 2;
-      add(p.pos.x - r, p.pos.y - r, p.pos.x + r, p.pos.y + r);
-    }
-    const pebbleFloor = stage.bounds().floor;
-    for (const p of effects.pebbles) {
-      const r = p.radius * (p.isBoulder ? 1.2 : 1) + 4;
-      add(p.pos.x - r, p.pos.y - r, p.pos.x + r, Math.max(p.pos.y + r, pebbleFloor + 3));
-    }
-    return box;
   }
 
   private drawPebbles(ctx: CanvasRenderingContext2D, frame: Frame<S>): void {
@@ -354,8 +365,8 @@ export class Compositor<S extends Stage = Stage> {
     ctx.restore();
   }
 
-  private drawBubble(ctx: CanvasRenderingContext2D, frame: Frame<S>): void {
-    const bubble = frame.effects.bubble;
+  private drawBubble(ctx: CanvasRenderingContext2D, frame: Frame<S>, actor: Actor): void {
+    const bubble = actor.speech.bubble;
     if (!bubble || bubble.pop.y < 0.02) return;
     const atlas = this.sprites.get("bubbleAtlas");
     if (!atlas) return;
@@ -366,7 +377,8 @@ export class Compositor<S extends Stage = Stage> {
     if (!tile) return;
 
     const { stage } = frame;
-    const { x, y, w, h } = placeBubble(tile, frame.motor.geometry.head.top, bubble.pop.y, stage.screen, stage.bubbleObstacle());
+    const obstacle = actor === frame.host ? stage.bubbleObstacle() : undefined;
+    const { x, y, w, h } = placeBubble(tile, actor.motor.geometry.head.top, bubble.pop.y, stage.screen, obstacle);
     ctx.drawImage(atlas.image, tile.x, tile.y, tile.w, tile.h, x, y, w, h);
     if (!piece) return;
 
@@ -388,7 +400,8 @@ export class Compositor<S extends Stage = Stage> {
   }
 
   private drawDebug(ctx: CanvasRenderingContext2D, frame: Frame<S>): void {
-    const { motor, stage } = frame;
+    const { stage } = frame;
+    const { motor } = frame.host;
     const geo = motor.geometry;
     const guides = this.stagePainter.guides();
     const path = (pts: readonly Vec2[]): void => pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));

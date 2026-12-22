@@ -1,7 +1,7 @@
 import { clamp, distance, type Vec2 } from "../core/math";
 import * as lib from "../motion/action-library";
 import type { ActorContext } from "../motion/action-library";
-import { ActionRunner, type Script } from "../motion/actions";
+import type { ActionRunner, Script } from "../motion/actions";
 import { recoverFromSpin } from "../motion/spin-recovery";
 import type { IdleOption, Routine } from "./routine";
 
@@ -17,7 +17,8 @@ export interface Senses {
   overHead: boolean;
 }
 
-const PRIORITY = { idle: 0, social: 2, poke: 5, landing: 6, manual: 9 } as const;
+/** 动作优先级：高的打断低的。来访的戏（cue）打断空闲和打招呼，戳他、拎他、落地照样打断它。 */
+const PRIORITY = { idle: 0, social: 2, cue: 3, poke: 5, landing: 6, manual: 9 } as const;
 
 /**
  * 行为调度：把“感知 + 内部状态（无聊、困、被戳次数、被摸的舒服程度）”变成动作选择。
@@ -32,7 +33,6 @@ export class Brain {
   autonomy = true;
   /** 上班：空闲时按本职工作推进（摊位：看石 → 擦窗 → 切石 → 加工 → 展示 → 换料）。 */
   working = true;
-  readonly runner = new ActionRunner();
   onForceRelease: (() => void) | null = null;
 
   private time = 0;
@@ -63,6 +63,11 @@ export class Brain {
     this.runner.onFinish = (name) => {
       if (name === "spinRecovery") ctx.stage.spinRecovery = null;
     };
+  }
+
+  /** 主角的动作播放器（就是他 Actor 上的那个）。 */
+  get runner(): ActionRunner {
+    return this.ctx.actor.runner;
   }
 
   get state(): string {
@@ -207,11 +212,11 @@ export class Brain {
   }
 
   private stopPetting(): void {
-    const { motor, effects } = this.ctx;
+    const { motor, speech } = this.ctx;
     this.petting = false;
     motor.clearOverrides();
     motor.setExpression("neutral");
-    effects.say({ text: "♪" }, 1.1);
+    speech.say({ text: "♪" }, 1.1);
   }
 
   private handleBoulderImpact(contact: Vec2, inwardAngle: number): void {
@@ -268,7 +273,7 @@ export class Brain {
     this.ctx.stage.spinRecovery = null;
     if (this.petting) this.stopPetting();
     this.rub = 0;
-    this.ctx.effects.hush();
+    this.ctx.speech.hush();
     this.ctx.effects.resetSwing();
     this.ctx.motor.grab(at);
     this.ctx.motor.setExpression("shocked");
@@ -289,6 +294,28 @@ export class Brain {
       return;
     }
     this.play("landed", lib.landed(this.ctx, impact), PRIORITY.landing);
+  }
+
+  /**
+   * 叫得动他：在家、站在地上、没被摸、没在震飞恢复，手上没有比打招呼更要紧的事。
+   * 来访的戏（cast/director.ts）只在这时候请他上场。
+   */
+  get available(): boolean {
+    const { motor, stage } = this.ctx;
+    if (motor.mode !== "ground" || this.petting || stage.spinRecovery || !stage.atHome(motor.root.x)) return false;
+    return (this.runner.current?.priority ?? PRIORITY.idle) <= PRIORITY.social;
+  }
+
+  /**
+   * 来访的戏里他的那一段（摊位上：招呼买主）。打断空闲小动作、本职工作和打招呼；戳他、拎他照样打断这一段。
+   * 叫不动（见 {@link available}）就不演，返回 false。
+   */
+  cue(name: string, script: Script): boolean {
+    if (!this.available) {
+      script.return(undefined);
+      return false;
+    }
+    return this.play(name, script, PRIORITY.cue);
   }
 
   /** 开发面板：直接执行某个动作（最高优先级）。动作表由本职工作提供；不认识的名字什么都不做。 */

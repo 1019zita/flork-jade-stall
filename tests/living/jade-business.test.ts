@@ -4,6 +4,8 @@ import { RECIPE_IDS, RECIPES, RESULT_IDS, RESULTS, type RecipeId, type ResultId 
 import { area, splitPolygon, type Polygon } from "../../src/living/jade/geometry";
 import { appraise, createStone, interiorAt, readWindow } from "../../src/living/jade/material";
 import { ActionRunner, type Script } from "../../src/living/motion/actions";
+import { Actor } from "../../src/living/cast/actor";
+import { actorContext } from "../../src/living/motion/action-library";
 import { businessScript, craftStep, cutStone, grindWindow, nextBusinessStep, restock, type StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
@@ -21,7 +23,7 @@ function makeShop(result: ResultId, seed = 11) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: StallContext = { motor, stage: scene, effects, rng };
+  const ctx: StallContext = actorContext(new Actor("host", motor), scene, effects, rng);
   const runner = new ActionRunner();
   /** 单步时检查的不变量：工件不离开世界；返回违例描述（无则 null）。 */
   const violation = (): string | null => {
@@ -39,7 +41,7 @@ function makeShop(result: ResultId, seed = 11) {
     let t = 0;
     while (runner.busy && t < limit) {
       runner.step(DT);
-      motor.step(DT);
+      ctx.actor.step(DT);
       scene.update(DT, motor);
       effects.update(DT, scene.bounds());
       t += DT;
@@ -228,11 +230,11 @@ describe("business actions run headless with the real motor and props", () => {
       scene.update(DT, motor);
       ctx.effects.update(DT, scene.bounds());
       t += DT;
-      if (cutter.holder === "R" && prevHolder === null && cutter.stowed) {
+      if (cutter.holder?.side === "R" && prevHolder === null && cutter.stowed) {
         grabs += 1;
         expect(scene.handOver.R, "reached under the table for the stowed machine").toBe(false);
       }
-      if (cutter.holder === "R" && scene.handOver.R !== prevOver) {
+      if (cutter.holder?.side === "R" && scene.handOver.R !== prevOver) {
         switches += 1;
         const b = cutter.worldBox();
         const overlapsTable = b.x1 > LAYOUT.spanX[0] && b.x0 < LAYOUT.spanX[1];

@@ -6,7 +6,7 @@
  * 新方案：动作 = 生成器脚本，等待的是“条件”而不是“时间”：
  *
  *   yield* reach(ctx, "R", flashlight.grip);   // 手真正到达才继续
- *   flashlight.attach("R");                     // 此刻手就在握点上，接触由几何保证
+ *   flashlight.attach(motor, "R");              // 此刻手就在握点上，接触由几何保证
  *
  * 脚本可以随时被取消（`gen.return()` 会执行 finally），清理逻辑写在 finally 里：
  * 松手、道具回位、表情复原——被用户拎起时动作中断也不会留下“半截状态”。

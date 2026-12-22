@@ -1,24 +1,10 @@
-import { Dyn1, SPRING } from "../core/dynamics";
 import { clamp, type Vec2 } from "../core/math";
 import type { Rng } from "../core/random";
 import { createStone, type JadeStone } from "../jade/material";
 import { JadePiece } from "../jade/piece";
 import type { CharacterMotor } from "../motion/motor";
-import type { Prop } from "./props";
 import type { SpriteKey } from "./assets";
-import type { BubbleSprite, BubbleText } from "./bubble-art";
 import type { ScreenBounds } from "./stage";
-
-export interface Bubble {
-  /** 贴图气泡或手写文字气泡。 */
-  sprite: BubbleSprite | null;
-  text: BubbleText | null;
-  /** 气泡里放大展示的工件（切面、成品）。 */
-  piece: Prop | null;
-  pop: Dyn1;
-  age: number;
-  life: number;
-}
 
 /** 程序化粒子：水珠、火花、石屑。 */
 export type ParticleShape = "drop" | "spark" | "grit";
@@ -110,10 +96,10 @@ function restingAngle(p: Pebble): number {
 }
 
 /**
- * 气泡与粒子：都只是“带寿命的弹簧/弹道”，不是预先画好的序列帧。
+ * 全场共用的特效：粒子、石子、彩蛋巨石。都只是“带寿命的弹簧/弹道”，不是预先画好的序列帧。
+ * 气泡跟着说话的人走，在各个角色自己身上（scene/speech.ts）。
  */
 export class Effects {
-  bubble: Bubble | null = null;
   readonly particles: Particle[] = [];
   readonly pebbles: Pebble[] = [];
   onBoulderImpact: ((contact: Vec2, inwardAngle: number, impactSpeed: number) => void) | null = null;
@@ -126,15 +112,6 @@ export class Effects {
   private wildPourAcc = 0;
 
   constructor(private readonly rng: Rng) {}
-
-  say(content: { sprite?: BubbleSprite; text?: BubbleText; piece?: Prop }, seconds: number): void {
-    const pop = new Dyn1(SPRING.pop, 0);
-    this.bubble = { sprite: content.sprite ?? null, text: content.text ?? null, piece: content.piece ?? null, pop, age: 0, life: seconds };
-  }
-
-  hush(): void {
-    if (this.bubble) this.bubble.life = Math.min(this.bubble.life, this.bubble.age);
-  }
 
   /** 落地扬尘。 */
   puff(at: Vec2, strength: number): void {
@@ -538,12 +515,6 @@ export class Effects {
 
   /** `bounds`：石子在其中弹跳的世界范围（全屏时是屏幕，否则是场景自己的小窗，见 Stage.bounds）。 */
   update(dt: number, bounds: ScreenBounds): void {
-    const bubble = this.bubble;
-    if (bubble) {
-      bubble.age += dt;
-      bubble.pop.step(dt, bubble.age < bubble.life ? 1 : 0);
-      if (bubble.age > bubble.life && bubble.pop.y < 0.03) this.bubble = null;
-    }
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
       const p = this.particles[i];
       p.age += dt;

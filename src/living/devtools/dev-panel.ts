@@ -41,6 +41,8 @@ export interface PanelHooks {
   onBranch(id: ResultId | null): void;
   /** 指定这块料做成什么（null = 随缘）。 */
   onRecipe(id: RecipeId | null): void;
+  /** 现在就叫一位来访的人来演这一场（不等节奏）；场景眼下演不了就返回 false。 */
+  visit(name: string): boolean;
   autonomy: PanelToggle;
   speed: { get(): number; set(value: number): void };
   toggles: PanelToggle[];
@@ -151,6 +153,8 @@ export class ControlPanel {
   private readonly productCard: HTMLElement;
   private readonly productHint: HTMLElement;
   private readonly anyRecipe: HTMLButtonElement;
+  private readonly buyerButton: HTMLButtonElement;
+  private readonly flowHint: HTMLElement;
   private readonly autoButton: HTMLButtonElement;
   private readonly readoutEl: HTMLElement;
 
@@ -221,7 +225,13 @@ export class ControlPanel {
 
     biz.appendChild(heading("营业流程", "高亮的是下一步"));
     const flow = el("div", "flow");
+    // 成品摆出来以后买主会自己来；这里可以直接叫一位（不等）。
+    this.buyerButton = button("叫买主来", () => {
+      this.flowHint.textContent = hooks.visit("buyer") ? "" : "成品摆在托盘上、摊位旁边站得下人、眼下没有别的客人时才叫得来。";
+    });
+    this.buyerButton.title = "成品摆出来以后，买主会从屏幕那一边走过来买走它";
     FLOW.forEach(([action, label], i) => {
+      if (action === "jadeRestock") flow.append(this.buyerButton, el("span", "arrow", "›"));
       const b = button(label, () => hooks.onAction(action));
       this.flowButtons.set(action, b);
       flow.appendChild(b);
@@ -232,6 +242,8 @@ export class ControlPanel {
     next.className = "next-step";
     flow.appendChild(next);
     biz.appendChild(flow);
+    this.flowHint = el("div", "hint");
+    biz.appendChild(this.flowHint);
 
     const speeds = el("div", "chips speeds");
     speeds.appendChild(el("span", "label", "速度"));
@@ -385,6 +397,8 @@ export class ControlPanel {
     // 桌上没料时下一步是进货。
     const next = new Set<Performable>(info.stone === null && info.stage === "raw" ? ["jadeRestock"] : nextFlowSteps(info.stage));
     for (const [action, b] of this.flowButtons) b.classList.toggle("next", next.has(action));
+    this.buyerButton.classList.toggle("next", info.stage === "shown");
+    if (info.stage !== "shown") this.flowHint.textContent = "";
     for (const { button: b, value } of this.speedButtons) b.classList.toggle("on", Math.abs(value - speed) < 1e-6);
   }
 

@@ -5,6 +5,8 @@ import { RECIPES, RESULT_IDS, RESULTS, type RecipeId, type ResultId } from "../.
 import { nextFlowSteps } from "../../src/living/devtools/dev-panel";
 import { sampleBranch } from "../../src/living/devtools/jade-gallery";
 import { ActionRunner, type Script } from "../../src/living/motion/actions";
+import { Actor } from "../../src/living/cast/actor";
+import { actorContext } from "../../src/living/motion/action-library";
 import { craftStep, cutStone, type StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
@@ -72,13 +74,13 @@ function makeShop(result: ResultId, seed = 5) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: StallContext = { motor, stage: scene, effects, rng };
+  const ctx: StallContext = actorContext(new Actor("host", motor), scene, effects, rng);
   const runner = new ActionRunner();
   const run = (script: Script, limit = 120): void => {
     runner.play("test", script, 0);
     for (let t = 0; runner.busy && t < limit; t += DT) {
       runner.step(DT);
-      motor.step(DT);
+      ctx.actor.step(DT);
       scene.update(DT, motor);
       effects.update(DT, scene.bounds());
     }

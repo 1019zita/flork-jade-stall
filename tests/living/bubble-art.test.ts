@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ENTRIES } from "../../src/living/devtools/bubble-gallery";
 import { RESULTS } from "../../src/living/jade/catalog";
 import { DETAIL_BUBBLES, ICON_BUBBLES, placeBubble, WORD_BUBBLES } from "../../src/living/scene/bubble-art";
-import { Effects } from "../../src/living/scene/effects";
-import { Rng } from "../../src/living/core/random";
+import { Speech } from "../../src/living/scene/speech";
 
 const tiles = [...Object.values(ICON_BUBBLES), ...Object.values(WORD_BUBBLES), ...Object.values(DETAIL_BUBBLES)];
 
@@ -36,12 +35,12 @@ describe("hand-lettered speech balloons", () => {
   });
 
   it("pops from a fixed tail, clears raised jade, and stays visible at the right edge", () => {
-    const effects = new Effects(new Rng(11));
-    effects.say({ sprite: "bubbleWaiting" }, 2);
+    const speech = new Speech();
+    speech.say({ sprite: "bubbleWaiting" }, 2);
     let peak = 0;
     for (let t = 0; t < 120; t++) {
-      effects.update(1 / 120, { left: 0, right: 292, top: 0, floor: 235.18 });
-      peak = Math.max(peak, effects.bubble!.pop.y);
+      speech.update(1 / 120);
+      peak = Math.max(peak, speech.bubble!.pop.y);
     }
     expect(peak).toBeGreaterThan(1);
     const edge = { left: 0, top: 0, right: 300, floor: 220 };

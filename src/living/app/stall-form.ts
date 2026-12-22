@@ -1,4 +1,5 @@
 import { StallRoutine } from "../behavior/stall-routine";
+import { buyerVisit } from "../cast/stall-visits";
 import { RECIPES, RESULT_IDS, type ResultId } from "../jade/catalog";
 import { StallPainter } from "../render/stall-painter";
 import { LAYOUT, StallScene } from "../scene/stall-scene";
@@ -6,6 +7,7 @@ import type { Form } from "./form";
 
 /**
  * A 形态：赌石摊。`?stone=<结果分支>` 让第一块料（以及之后进的料）固定走某个分支。
+ * 来访的戏：成品摆出来以后，买主从屏幕那一边走来买走它（cast/stall-visits.ts）。
  */
 export function stallForm(seed: number, params: URLSearchParams): Form<StallScene> {
   const stage = new StallScene(seed);
@@ -21,6 +23,7 @@ export function stallForm(seed: number, params: URLSearchParams): Form<StallScen
     stage,
     painter: new StallPainter(),
     routine: (ctx) => new StallRoutine(ctx),
+    visits: () => [buyerVisit(stage)],
     panel: (brain) => ({
       business: () => {
         const stone = current();

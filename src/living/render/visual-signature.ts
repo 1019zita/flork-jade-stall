@@ -1,3 +1,4 @@
+import type { Actor } from "../cast/actor";
 import type { Vec2 } from "../core/math";
 import { JadePiece } from "../jade/piece";
 import { MARK_IDS, type MarkId } from "../motion/expressions";
@@ -52,6 +53,8 @@ export class VisualSampler<S extends Stage = Stage> {
 
   private k = 1;
   private readonly keyParts: string[] = [];
+  /** 正在采样的这一帧（道具登记时要认出是谁拿着）。 */
+  private frame: Frame<S> | null = null;
   /** 场景画家登记它那部分的入口。 */
   private readonly sink: SignatureSink = {
     length: (v) => this.push(v * this.k),
@@ -69,12 +72,13 @@ export class VisualSampler<S extends Stage = Stage> {
   constructor(private readonly stage: Pick<StagePainter<S>, "sign">) {}
 
   sample(frame: Frame<S>, view: View, ctx: SampleContext): void {
-    const { motor, stage, effects } = frame;
+    const { host, stage, effects } = frame;
+    const motor = host.motor;
     this.count = 0;
     this.keyParts.length = 0;
     this.urgent = null;
     this.k = view.scale;
-    const k = view.scale;
+    this.frame = frame;
 
     // 拖拽、空中：逐帧（被甩着的时候什么都在快速变）。
     if (ctx.pointer) this.urgent = "pointer";
@@ -90,7 +94,36 @@ export class VisualSampler<S extends Stage = Stage> {
       ctx.focus ? "F" : "",
     );
 
-    // 角色：轮廓、四肢（含手指脚掌）、眼睛、眼皮、头部锚点（气泡和漫画标记挂在头上）。
+    // 主角。
+    this.body(host);
+
+    // 场景：手在前景前后、道具与工件、光效、晃动……（场景画家登记）。
+    this.stage.sign(frame, this.sink);
+
+    this.voice(host, "");
+
+    // 来访的人：同样的身体、影子、标记和气泡；谁来了、谁走了进离散键。
+    for (const visitor of frame.visitors) {
+      this.keyParts.push(`a:${visitor.id}`);
+      if (visitor.motor.mode !== "ground" && this.urgent === null) this.urgent = `${visitor.id}:${visitor.motor.mode}`;
+      this.body(visitor);
+      this.voice(visitor, `${visitor.id}:`);
+    }
+
+    // 粒子有寿命，飞着时逐帧；数量进键：最后一粒消失的那一拍也要画（否则会在屏幕上多留一会儿）。
+    if (effects.particles.length > 0 && this.urgent === null) this.urgent = "particles";
+    this.keyParts.push(`p:${effects.particles.length}`);
+    if (effects.pebbles.length > 0 && this.urgent === null) this.urgent = "pebbles";
+    this.keyParts.push(`pb:${effects.pebbles.length}`);
+
+    this.key = this.keyParts.join("|");
+    this.frame = null;
+  }
+
+  /** 一个角色：轮廓、四肢（含手指脚掌）、眼睛、眼皮、头部锚点（气泡和漫画标记挂在头上），以及影子。 */
+  private body(actor: Actor): void {
+    const k = this.k;
+    const { motor } = actor;
     const geo = motor.geometry;
     this.points(geo.contour);
     for (const side of SIDES) {
@@ -114,19 +147,20 @@ export class VisualSampler<S extends Stage = Stage> {
     this.keyParts.push(`${geo.contour.length}/${geo.eyes.length}/${geo.lids.length}`);
 
     // 影子（与合成器同一算法）：位置与大小。
-    const floorY = stage.floorAt(motor.root.x);
+    const floorY = actor.groundY();
     const lift = Math.max(0, floorY - (motor.root.y + 26.3 * motor.scale));
     const shadowK = Math.max(0, 1 - lift / 160);
     this.push(motor.root.x * k);
     this.push(floorY * k);
     this.push(24 * (0.5 + 0.5 * shadowK) * k);
+  }
 
-    // 场景：手在前景前后、道具与工件、光效、晃动……（场景画家登记）。
-    this.stage.sign(frame, this.sink);
-
+  /** 漫画标记和气泡。`tag` 区分是谁的（主角为空）。 */
+  private voice(actor: Actor, tag: string): void {
+    const k = this.k;
     // 漫画标记：强度按量比较；画不画（强度过 0.02）进离散键；会随时间摆动的标记出现时逐帧画。
-    const marks = motor.markValues();
-    let shownMarks = "m:";
+    const marks = actor.motor.markValues();
+    let shownMarks = `${tag}m:`;
     for (const id of MARK_IDS) {
       const v = marks[id];
       this.push(v * AMOUNT_PX);
@@ -136,26 +170,28 @@ export class VisualSampler<S extends Stage = Stage> {
     }
     this.keyParts.push(shownMarks);
 
-    // 气泡与粒子。
-    const bubble = effects.bubble;
+    const bubble = actor.speech.bubble;
     if (bubble) {
       this.push(Math.max(0, bubble.pop.y) * BUBBLE_LEVER * k);
-      this.keyParts.push(`b:${bubble.sprite ?? ""}:${bubble.text ?? ""}:${bubble.piece?.spec.id ?? ""}:${bubble.pop.y >= DRAWN ? "shown" : ""}`);
+      this.keyParts.push(`${tag}b:${bubble.sprite ?? ""}:${bubble.text ?? ""}:${bubble.piece?.spec.id ?? ""}:${bubble.pop.y >= DRAWN ? "shown" : ""}`);
     }
-    // 粒子有寿命，飞着时逐帧；数量进键：最后一粒消失的那一拍也要画（否则会在屏幕上多留一会儿）。
-    if (effects.particles.length > 0 && this.urgent === null) this.urgent = "particles";
-    this.keyParts.push(`p:${effects.particles.length}`);
-    if (effects.pebbles.length > 0 && this.urgent === null) this.urgent = "pebbles";
-    this.keyParts.push(`pb:${effects.pebbles.length}`);
+  }
 
-    this.key = this.keyParts.join("|");
+  /** 谁的哪只手拿着它：主角只写哪只手，访客前面加上名字；没人拿着是 "-"。 */
+  private holderName(prop: Prop): string {
+    const h = prop.holder;
+    const frame = this.frame;
+    if (!h) return "-";
+    if (!frame || h.motor === frame.host.motor) return h.side;
+    const visitor = frame.visitors.find((v) => v.motor === h.motor);
+    return `${visitor?.id ?? "?"}.${h.side}`;
   }
 
   private prop(prop: Prop): void {
     const k = this.k;
     if (prop.gone) return;
     const parts = this.keyParts;
-    parts.push(`${prop.spec.id}:${prop.holder ?? "-"}:${prop.stowed ? "s" : ""}${prop.on ? "on" : ""}`);
+    parts.push(`${prop.spec.id}:${this.holderName(prop)}:${prop.stowed ? "s" : ""}${prop.on ? "on" : ""}`);
     if (prop.on && ANIMATED_TOOLS.has(prop.spec.id) && this.urgent === null) this.urgent = `tool:${prop.spec.id}`;
     this.push(prop.glow.y * AMOUNT_PX);
     if (prop.glow.y > DRAWN) parts.push("glow");

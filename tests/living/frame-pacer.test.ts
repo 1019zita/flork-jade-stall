@@ -5,6 +5,8 @@ import { StallRoutine } from "../../src/living/behavior/stall-routine";
 import { Rng } from "../../src/living/core/random";
 import type { ResultId } from "../../src/living/jade/catalog";
 import { ActionRunner } from "../../src/living/motion/actions";
+import { Actor } from "../../src/living/cast/actor";
+import { actorContext } from "../../src/living/motion/action-library";
 import { businessScript, nextBusinessStep, type StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { Compositor, type Frame, type View } from "../../src/living/render/compositor";
@@ -176,7 +178,7 @@ function makeWorld(seed: number, result?: ResultId) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: -1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: StallContext = { motor, stage: scene, effects, rng };
+  const ctx: StallContext = actorContext(new Actor("host", motor), scene, effects, rng);
   return { scene, motor, effects, ctx, sprites };
 }
 
@@ -208,13 +210,13 @@ function runPaced(world: ReturnType<typeof makeWorld>, seconds: number, drive: (
   let shown: FrameRecord | null = null;
   let time = time0;
   // 预热一帧：画布状态（线帽等）会从上一帧带过来，第一帧之后才是稳定状态。
-  compositor.render(VIEW, { motor: world.motor, stage: world.scene, effects: world.effects, time, debug: false });
+  compositor.render(VIEW, { host: world.ctx.actor, visitors: [], stage: world.scene, effects: world.effects, time, debug: false });
   canvas.context.take();
   for (let tick = 0; tick < seconds * 60; tick += 1) {
     drive(DT);
     drive(DT);
     time += 2 * DT;
-    const frame: Frame<StallScene> = { motor: world.motor, stage: world.scene, effects: world.effects, time, debug: false };
+    const frame: Frame<StallScene> = { host: world.ctx.actor, visitors: [], stage: world.scene, effects: world.effects, time, debug: false };
     sampler.sample(frame, VIEW, { pointer: false, focus: false, style: "ink", boil: BOIL });
     const epsilon = pacingEpsilon(BOIL * world.motor.geometry.head.scale * VIEW.scale);
     const d = pacer.decide({
@@ -249,7 +251,7 @@ function runPaced(world: ReturnType<typeof makeWorld>, seconds: number, drive: (
 describe("visual signature: what the compositor draws is what the pacer sees", () => {
   it("is stable for an unchanged world and reacts to props, machines, particles and comic marks", () => {
     const world = makeWorld(3);
-    const frame = (): Frame<StallScene> => ({ motor: world.motor, stage: world.scene, effects: world.effects, time: 1, debug: false });
+    const frame = (): Frame<StallScene> => ({ host: world.ctx.actor, visitors: [], stage: world.scene, effects: world.effects, time: 1, debug: false });
     const a = new VisualSampler(new StallPainter());
     const b = new VisualSampler(new StallPainter());
     const ctx = { pointer: false, focus: false, style: "ink", boil: BOIL };
@@ -268,7 +270,7 @@ describe("visual signature: what the compositor draws is what the pacer sees", (
     expect(m).toBeCloseTo(2.6, 5);
 
     // 拿起来：层序变了。
-    marker.attach("R");
+    marker.attach(world.motor, "R");
     b.sample(frame(), VIEW, ctx);
     expect(b.key).not.toBe(a.key);
     marker.detach();
@@ -288,10 +290,10 @@ describe("visual signature: what the compositor draws is what the pacer sees", (
   it("a comic mark that wobbles with time is urgent; a blush is not", () => {
     const world = makeWorld(4);
     const step = (s: number): void => {
-      for (let t = 0; t < s; t += DT) world.motor.step(DT);
+      for (let t = 0; t < s; t += DT) world.ctx.actor.step(DT);
     };
     const sampler = new VisualSampler(new StallPainter());
-    const frame = (): Frame<StallScene> => ({ motor: world.motor, stage: world.scene, effects: world.effects, time: 1, debug: false });
+    const frame = (): Frame<StallScene> => ({ host: world.ctx.actor, visitors: [], stage: world.scene, effects: world.effects, time: 1, debug: false });
     const ctx = { pointer: false, focus: false, style: "ink", boil: BOIL };
     world.motor.setExpression("happy");
     step(1);
@@ -313,7 +315,7 @@ describe("paced presentation looks the same as 60 fps", () => {
     brain.autonomy = false;
     const drive = (dt: number): void => {
       brain.update(dt, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
-      world.motor.step(dt);
+      world.ctx.actor.step(dt);
       world.scene.update(dt, world.motor);
       world.effects.update(dt, world.scene.bounds());
     };
@@ -334,7 +336,7 @@ describe("paced presentation looks the same as 60 fps", () => {
     brain.autonomy = true;
     const drive = (dt: number): void => {
       brain.update(dt, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
-      world.motor.step(dt);
+      world.ctx.actor.step(dt);
       world.scene.update(dt, world.motor);
       world.effects.update(dt, world.scene.bounds());
     };
@@ -360,7 +362,7 @@ describe("paced presentation looks the same as 60 fps", () => {
         }
       }
       runner.step(dt);
-      world.motor.step(dt);
+      world.ctx.actor.step(dt);
       world.scene.update(dt, world.motor);
       world.effects.update(dt, world.scene.bounds());
       if (!pending && !runner.busy) restocked = true;

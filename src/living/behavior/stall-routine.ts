@@ -77,9 +77,11 @@ export class StallRoutine implements Routine<jade.BusinessStep> {
     return null;
   }
 
-  /** 只有成品摆着等买主时才会“没有下一步”：等满展示时间就换料。 */
+  /** 只有成品摆着等买主时才会“没有下一步”：卖掉了马上换料，否则等满展示时间。 */
   waitLeft(): number {
-    return this.ctx.stage.work.stage === "shown" ? jade.SHOW_WAIT - this.shownClock : Number.POSITIVE_INFINITY;
+    const w = this.ctx.stage.work;
+    if (w.stage !== "shown") return Number.POSITIVE_INFINITY;
+    return w.sold ? 0 : jade.SHOW_WAIT - this.shownClock;
   }
 
   performer(name: string): (() => Script) | null {

@@ -33,6 +33,11 @@ export interface Stage {
   bounds(): ScreenBounds;
   /** 运动层需要知道的环境（活的视图：屏幕一变，活动范围立刻跟着变）。 */
   environment(): MotorEnvironment;
+  /**
+   * 来访的人的运动环境：他们走在屏幕地面上，从屏幕外走进来、再走出去（活动范围比屏幕宽一截），
+   * 不进场景的家（摊位上就是不进桌子后面）。
+   */
+  visitorEnvironment(): MotorEnvironment;
   /** x 处地面的 y。 */
   floorAt(x: number): number;
   /** 人在家里（场景的活动范围内），而不是被扔到了屏幕别处。 */
@@ -41,10 +46,15 @@ export interface Stage {
   seat(): Vec2;
   /** 场景里所有道具（绘制、更新、点击都遍历它）。 */
   allProps(): Prop[];
-  /** 每个固定步长推进一次（在运动层之后）。 */
+  /**
+   * 每个固定步长推进一次（在运动层之后）。`motor` 是主角：手在前景前后只跟着他换层；
+   * 拿在手里的道具跟着各自持有者（Prop.holder）的手。
+   */
   update(dt: number, motor: CharacterMotor): void;
   /** 动作收尾（被打断时同样执行）：场景这边要复原的东西。 */
   resetAfterAction(): void;
+  /** 来访的人拿着这件东西走出了画面：它从场景里拿走（摊位：成品被买走了）。 */
+  carriedOff(prop: Prop): void;
   /** 有东西砸在 x 处：场景晃一下。 */
   jolt(x: number, strength: number): void;
   /** 按深度从前往后判定点中了什么。角色自身的轮廓由调用方判定，场景只决定前后顺序。 */
@@ -118,6 +128,8 @@ export interface ActorHit {
   body(p: Vec2, pad: number): boolean;
   /** 一只手臂。 */
   arm(side: Side, p: Vec2, pad: number): boolean;
+  /** 这件东西在他手里（场景点中道具时，别人手里的不算场景）。 */
+  holds(prop: Prop): boolean;
 }
 
 /** 点中了角色、场景（可以拖着走），还是什么都没点中。 */

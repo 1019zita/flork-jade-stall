@@ -98,6 +98,41 @@ const STALL_HOME: StageHome = { x: LAYOUT.homeX, floorY: LAYOUT.floorY, facing: 
 /** 桌子连同两头的坡挡住的前排：落在桌前要先绕到离自己近的桌角。 */
 const STALL_FRONT_BLOCK: FrontBlock = { left: LAYOUT.minX - RAMP, right: LAYOUT.maxX + RAMP, mid: TABLE.centerX };
 
+/**
+ * 来访的人的活动范围比屏幕宽出这么多：从屏幕外走进来、再走出去（身体半宽不到 30）。
+ */
+const OFFSTAGE = 60;
+
+/** 交货时买主和老板隔多远（世界单位）、东西递到哪：老板伸手 39 个单位，略低于肩；买主伸手接，约在肩高。 */
+const DEAL_GAP = 80;
+const HANDOFF_REACH = 39;
+const HANDOFF_Y = 168;
+
+/**
+ * 一笔买卖：买主走到摊位的一头，老板从托盘上拿起成品，走过去递给他。
+ * 两边各演各的（买主由导演安排，老板由大脑接戏），只靠这里的状态对暗号；谁被打断都卡不住对方。
+ */
+export interface Deal {
+  /** 卖的是哪件成品（摆在托盘上的那件）。 */
+  readonly piece: JadePiece;
+  /** 买主的身体（老板看着他、等他站定）。 */
+  readonly buyer: CharacterMotor;
+  /** 在摊位哪一头交货：-1 左头，1 右头（买主从屏幕这一边走来）。 */
+  readonly end: -1 | 1;
+  /** 买主走到哪一步：在路上 → 站定等着 → 接过去了 → 走了（没买成也是走了）。 */
+  phase: "coming" | "waiting" | "taken" | "gone";
+  /** 老板正在招呼（递货的那段戏在演）。 */
+  serving: boolean;
+  /** 老板把东西递出来了：手伸到交货点、停稳了，买主可以接。 */
+  offered: boolean;
+}
+
+/** 交货时各站哪：老板站在桌子后面那一头，买主站在那一头外面的屏幕地面上，东西从桌角外的半空递过去。 */
+export function dealSpots(end: -1 | 1): { counterX: number; buyerX: number; handoff: Vec2 } {
+  const counterX = end < 0 ? LAYOUT.minX : LAYOUT.maxX;
+  return { counterX, buyerX: counterX + end * DEAL_GAP, handoff: { x: counterX + end * HANDOFF_REACH, y: HANDOFF_Y } };
+}
+
 /** 当前这块料走到了哪一步（营业循环据此决定下一步做什么）。 */
 export type WorkStage = "raw" | "inspected" | "windowed" | "cut" | "shown";
 
@@ -116,9 +151,13 @@ export interface WorkState {
   product: JadePiece | null;
   /** 展示完成的时间（秒，场景时钟）。 */
   shownAt: number;
+  /** 成品卖掉了（到了买主手里）：不用再等，收摊换下一块。 */
+  sold: boolean;
+  /** 正在谈的这笔买卖（买主在路上或站在摊位前）：这时候不收摊。 */
+  deal: Deal | null;
 }
 
-const freshWork = (): WorkState => ({ stage: "raw", hunch: 0, windows: [], recipe: null, stageIndex: 0, carve: null, product: null, shownAt: 0 });
+const freshWork = (): WorkState => ({ stage: "raw", hunch: 0, windows: [], recipe: null, stageIndex: 0, carve: null, product: null, shownAt: 0, sold: false, deal: null });
 
 /** 切石机贴图（435×287）的语义点。 */
 /** 握点在护罩顶上（像提工具箱一样提起来）；底座中心着桌。 */
@@ -315,6 +354,17 @@ export class StallScene implements Stage {
     for (const p of [...this.pieces]) this.removePiece(p);
   }
 
+  /** 买主拿着成品走出了画面：成品从摊位上拿走。工具不会被带走，万一被拿走了就放回原位。 */
+  carriedOff(prop: Prop): void {
+    prop.detach();
+    if (prop instanceof JadePiece) {
+      this.removePiece(prop);
+      return;
+    }
+    prop.stowed = prop.spec.stowed ?? false;
+    prop.teleport(prop.spec.home, prop.spec.homeAngle);
+  }
+
   /** 动作收尾：工件不再被挤压、打磨、切割，摘掉手套。 */
   resetAfterAction(): void {
     for (const piece of this.pieces) {
@@ -387,6 +437,23 @@ export class StallScene implements Stage {
     };
   }
 
+  /**
+   * 来访的人走在屏幕地面（前排）上，活动范围比屏幕宽出一截（从屏幕外进出）；
+   * 不进桌子后面，手也不用绕桌沿（交货在桌角外面）。
+   */
+  visitorEnvironment(): MotorEnvironment {
+    const scene = this;
+    return {
+      floorY: FRONT_FLOOR_Y,
+      get minX() {
+        return scene.bounds().left - OFFSTAGE;
+      },
+      get maxX() {
+        return scene.bounds().right + OFFSTAGE;
+      },
+    };
+  }
+
   inTableSpan(x: number): boolean {
     return x > LAYOUT.spanX[0] && x < LAYOUT.spanX[1];
   }
@@ -412,7 +479,7 @@ export class StallScene implements Stage {
     const end = motor.handEnd(side);
     const box = { x0: end.x - 2, y0: end.y - 2, x1: end.x + 2, y1: end.y + 2 };
     for (const prop of this.allProps()) {
-      if (prop.holder !== side) continue;
+      if (!prop.heldBy(motor, side)) continue;
       const b = prop.worldBox();
       box.x0 = Math.min(box.x0, b.x0);
       box.y0 = Math.min(box.y0, b.y0);
@@ -510,8 +577,10 @@ export class StallScene implements Stage {
     for (const piece of this.pieces) {
       if (piece.seated && !piece.held) piece.rest = piece.restFor(piece.seated.on.toWorld(piece.seated.at), piece.restAngle);
     }
+    // 拿着的东西跟着那个人的那只手（老板或来买东西的人）。
     for (const prop of this.allProps()) {
-      prop.update(dt, prop.holder ? motor.handEnd(prop.holder) : null, facing);
+      const h = prop.holder;
+      prop.update(dt, h ? h.motor.handEnd(h.side) : null, h && h.motor !== motor ? h.motor.channel("facing") : facing);
     }
     // 手电照到玉料：透光（翡翠行的“打灯看种水”）。
     const beam = this.beam();
@@ -542,10 +611,11 @@ export class StallScene implements Stage {
     return ix > 145 && ix < 1281 && iy > 77 && iy < 669;
   }
 
-  /** 被点中的道具或工件（收在桌下的不算）。 */
-  hitProp(p: Vec2, pad: number): Prop | null {
+  /** 被点中的道具或工件（收在桌下的不算；来访的人手里的也不算：他们不参与点击）。 */
+  hitProp(p: Vec2, pad: number, actor: ActorHit): Prop | null {
     for (const prop of this.allProps()) {
       if (prop.stowed || prop.gone) continue;
+      if (prop.holder && !actor.holds(prop)) continue;
       if (prop instanceof JadePiece) {
         if (prop.hit(p, pad)) return prop;
         continue;
@@ -594,7 +664,7 @@ export class StallScene implements Stage {
     for (const side of SIDES) {
       if (this.handOver[side] && actor.arm(side, p, pad)) return "actor";
     }
-    if (this.hitProp(p, pad) || this.hitTable(p, pad) || this.hitSign(p, pad)) return "stage";
+    if (this.hitProp(p, pad, actor) || this.hitTable(p, pad) || this.hitSign(p, pad)) return "stage";
     if (actor.body(p, pad)) return "actor";
     if (this.hitStool(p, pad)) return "stage";
     return "none";

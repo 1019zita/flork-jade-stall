@@ -394,6 +394,11 @@ export class CharacterMotor {
     return this.walkTarget !== null || this.pendingWalk !== null;
   }
 
+  /** 正在往哪儿走（坐着、跳着、要先落地再走的也算）；null = 没在走。 */
+  get walkGoal(): number | null {
+    return this.walkTarget ?? this.pendingWalk;
+  }
+
   // ------------------------------------------------------------------
   // 坐凳子
   // ------------------------------------------------------------------

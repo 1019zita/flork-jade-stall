@@ -20,7 +20,7 @@ import { appraise, chooseRecipe, interiorAt, mixRGB, readWindow, rgbString, skin
 import { JadePiece, type GroundWindow, type Mark } from "../jade/piece";
 import { productShape } from "../jade/products";
 import type { Prop } from "../scene/props";
-import { CUTTER_ON_TABLE, LAYOUT, type StallScene } from "../scene/stall-scene";
+import { CUTTER_ON_TABLE, LAYOUT, dealSpots, type Deal, type StallScene } from "../scene/stall-scene";
 import { until, type Script, type Wait } from "./actions";
 import { cleanup, expr, grab, holdLocal, place, reach, walkTo, type ActorContext } from "./action-library";
 
@@ -158,7 +158,7 @@ function* drop(ctx: StallContext, side: "L" | "R", prop: Prop): Script {
 
 /** 去桌上拿工具（右手）。 */
 function* takeTool(ctx: StallContext, tool: Prop): Check {
-  if (tool.holder === "R") return true;
+  if (tool.heldBy(ctx.motor, "R")) return true;
   if (tool.held || tool.stowed) return false;
   yield* walkTo(ctx, tool.rest.x - 30);
   ctx.motor.lookAt(tool.pos);
@@ -167,7 +167,7 @@ function* takeTool(ctx: StallContext, tool: Prop): Check {
 
 /** 工具放回原位：先把手收回胸前再走（不然边走边伸向刚才干活的地方，身体会被拽弯）。 */
 function* returnTool(ctx: StallContext, tool: Prop): Script {
-  if (tool.holder !== "R") return;
+  if (!tool.heldBy(ctx.motor, "R")) return;
   tool.aimAt = null;
   holdLocal(ctx, "R", CARRY);
   yield* walkTo(ctx, tool.rest.x - 30);
@@ -431,25 +431,25 @@ function* flashlightSweep(ctx: StallContext, stone: JadePiece): Script {
 }
 
 function* reactToHunch(ctx: StallContext, hunch: number, stone: JadePiece): Script {
-  const { motor, effects } = ctx;
+  const { motor, speech, effects } = ctx;
   motor.lookAt(stone.point("center"));
   if (hunch > 0.55) {
     expr(ctx, "happy");
     motor.kick("squash", -2.6);
     effects.sparkle(stone.point("center"), 4);
-    effects.say({ sprite: "bubbleGood" }, 2.2);
+    speech.say({ sprite: "bubbleGood" }, 2.2);
   } else if (hunch > 0.15) {
     expr(ctx, "smug");
-    effects.say({ text: "promising~" }, 1.8);
+    speech.say({ text: "promising~" }, 1.8);
   } else if (hunch > -0.2) {
     expr(ctx, "skeptical");
     motor.setBias("headTilt", -0.08);
-    effects.say({ text: "hmm…" }, 1.6);
+    speech.say({ text: "hmm…" }, 1.6);
   } else {
     expr(ctx, "worried");
     motor.kick("squash", 1.4);
     motor.setMark("sweat", 1);
-    effects.say({ sprite: "bubbleOops" }, 2);
+    speech.say({ sprite: "bubbleOops" }, 2);
   }
   yield 2;
   motor.setBias("headTilt", null);
@@ -498,7 +498,7 @@ function readWindowOf(stone: JadePiece, win: GroundWindow): WindowVerdict {
  * 只见雾时会再往深里磨一次：浅层的雾会骗人，深一点才是真颜色（也可能磨深了反而更差）。
  */
 export function* grindWindow(ctx: StallContext): Script {
-  const { motor, stage: scene, effects, rng } = ctx;
+  const { motor, speech, stage: scene, rng } = ctx;
   const stone = scene.stone;
   if (!stone || stone.form !== "raw" || stone.held || !scene.props.grinder.resting) return;
   try {
@@ -524,7 +524,7 @@ export function* grindWindow(ctx: StallContext): Script {
     yield* peer(ctx, at, 1.1);
     if ((verdict === "mist" || verdict === "dry") && rng.chance(0.65)) {
       expr(ctx, "confused");
-      effects.say({ text: "…?" }, 1.2);
+      speech.say({ text: "…?" }, 1.2);
       yield 1;
       yield* withGrinder(ctx, at().x - 50, at, {
         seconds: 1.8,
@@ -549,48 +549,48 @@ export function* grindWindow(ctx: StallContext): Script {
 }
 
 function* reactToWindow(ctx: StallContext, verdict: WindowVerdict, at: Vec2): Script {
-  const { motor, effects } = ctx;
+  const { motor, speech, effects } = ctx;
   motor.lookAt(at);
   switch (verdict) {
     case "green":
       expr(ctx, "happy");
       motor.kick("squash", -2.6);
       effects.sparkle(at, 5);
-      effects.say({ sprite: "bubbleGood" }, 2.2);
+      speech.say({ sprite: "bubbleGood" }, 2.2);
       break;
     case "violet":
       expr(ctx, "happy");
       motor.kick("squash", -2);
       effects.sparkle(at, 3);
-      effects.say({ text: "violet~" }, 2);
+      speech.say({ text: "violet~" }, 2);
       break;
     case "yellow":
       expr(ctx, "smug");
       effects.sparkle(at, 2);
-      effects.say({ text: "golden~" }, 2);
+      speech.say({ text: "golden~" }, 2);
       break;
     case "icy":
       expr(ctx, "shocked");
       motor.kick("squash", -1.6);
       motor.setMark("exclaim", 1);
       effects.sparkle(at, 3);
-      effects.say({ text: "glassy!!" }, 2);
+      speech.say({ text: "glassy!!" }, 2);
       break;
     case "mist":
       expr(ctx, "skeptical");
       motor.setBias("headTilt", -0.1);
-      effects.say({ text: "just mist…" }, 2);
+      speech.say({ text: "just mist…" }, 2);
       break;
     case "crack":
       expr(ctx, "worried");
       motor.kick("squash", 1.6);
       motor.setMark("sweat", 1);
-      effects.say({ sprite: "bubbleOops" }, 2);
+      speech.say({ sprite: "bubbleOops" }, 2);
       break;
     case "dry":
       expr(ctx, "annoyed");
       motor.kick("squash", 1);
-      effects.say({ text: "dry…" }, 1.8);
+      speech.say({ text: "dry…" }, 1.8);
       break;
   }
   yield 2.2;
@@ -661,7 +661,7 @@ export function* cutStone(ctx: StallContext): Script {
     const { main, spare } = splitInCutter(ctx, stone, plan);
     yield* revealCut(ctx, main);
     // 两半摆上桌，切面朝外（对开的两面互为镜像）；切割机收回桌下。
-    if (main.holder === "R") {
+    if (main.heldBy(ctx.motor, "R")) {
       yield* walkTo(ctx, LAYOUT.partSlots[1].x - 42);
       yield* setDown(ctx, main, LAYOUT.partSlots[1], 0, 6);
     }
@@ -783,7 +783,7 @@ function* seatForCut(ctx: StallContext, stone: JadePiece, plan: CutPlan): Check 
 
 /** 开机切：右手按着石头往锯片里送，左手扶机器；火花、水、石粉，切槽一点点走完。 */
 function* runCut(ctx: StallContext, stone: JadePiece, plan: CutPlan): Script {
-  const { motor, stage: scene, effects, rng } = ctx;
+  const { motor, speech, stage: scene, effects, rng } = ctx;
   const cutter = scene.props.cutter;
   const dust = jadeGrit(stone);
   const cutting = { a: plan.top, b: plan.bottom, progress: 0 };
@@ -796,7 +796,7 @@ function* runCut(ctx: StallContext, stone: JadePiece, plan: CutPlan): Script {
   yield 0.6;
   cutter.on = true;
   motor.kick("squash", 1.2);
-  effects.say({ sprite: "bubbleCutting" }, 3.6);
+  speech.say({ sprite: "bubbleCutting" }, 3.6);
   yield 0.35;
   yield* tween(3.4, (t, dt) => {
     cutting.progress = t;
@@ -839,7 +839,7 @@ function splitInCutter(ctx: StallContext, stone: JadePiece, plan: CutPlan): { ma
 
 /** 揭晓：拿起来举到脸旁，转过来看切面——切面放大在气泡里，反应来自结果定义。 */
 function* revealCut(ctx: StallContext, main: JadePiece): Script {
-  const { motor, effects } = ctx;
+  const { motor, speech, effects } = ctx;
   const result = main.stone.result;
   const reaction = result.reaction;
   yield 0.4;
@@ -851,7 +851,7 @@ function* revealCut(ctx: StallContext, main: JadePiece): Script {
   main.turnGoal = 1;
   yield* watch(ctx, () => centerOf(main), 0.9);
   motor.override("eyeSize", null);
-  effects.say({ piece: main }, 2.8);
+  speech.say({ piece: main }, 2.8);
   expr(ctx, reaction.expression);
   if (reaction.mark) motor.setMark(reaction.mark, 1);
   if (result.tier === "rare" || result.tier === "great") {
@@ -866,7 +866,7 @@ function* revealCut(ctx: StallContext, main: JadePiece): Script {
     effects.float("cloud", add(motor.geometry.head.top, { x: 0, y: -12 }), 20, 2.8);
   }
   yield* watch(ctx, () => centerOf(main), 2.5);
-  effects.say(reaction.bubble, 2.2);
+  speech.say(reaction.bubble, 2.2);
   yield 1.8;
   if (reaction.mark) motor.setMark(reaction.mark, null);
   expr(ctx, "neutral");
@@ -1307,7 +1307,7 @@ function* finishTouch(ctx: StallContext, apply: (P: NonNullable<JadePiece["produ
 
 /** 上托盘展示：桌下拿出红绒托盘、摆好成品、双手托起给客人看、再放下。 */
 function* showcase(ctx: StallContext): Script {
-  const { motor, stage: scene, effects } = ctx;
+  const { motor, speech, stage: scene, effects } = ctx;
   // 没有单独取出成品的配方（明料抛光），展示的就是抛好的主件本身。
   const product = workPiece(ctx);
   const tray = scene.props.tray;
@@ -1360,7 +1360,7 @@ function* showcase(ctx: StallContext): Script {
   motor.setHandGoal("L", { kind: "local", at: { x: -42, y: -74 } }, SPRING.reach);
   motor.kick("squash", -2);
   effects.sparkle(centerOf(product), 3);
-  effects.say({ piece: product }, 3);
+  speech.say({ piece: product }, 3);
   motor.lookAt(null);
   motor.setBias("lookY", 0.2);
   yield 1.2;
@@ -1378,7 +1378,7 @@ function* showcase(ctx: StallContext): Script {
 
 /** 裂料敲解：用笔杆敲几下，沿裂裂成几块，挑出还能用的一小块看看，叹口气。 */
 function* salvage(ctx: StallContext): Script {
-  const { motor, stage: scene, effects, rng } = ctx;
+  const { motor, speech, stage: scene, effects, rng } = ctx;
   const part = mainPart(ctx) ?? scene.stone;
   if (!part || part.gone) return;
   const pen = scene.props.grinder;
@@ -1415,7 +1415,7 @@ function* salvage(ctx: StallContext): Script {
       expr(ctx, "focus");
       yield* watch(ctx, () => centerOf(pick), 1.1);
       expr(ctx, "worried");
-      effects.say({ text: "…sigh" }, 1.6);
+      speech.say({ text: "…sigh" }, 1.6);
       yield 1.4;
       yield* setDown(ctx, pick, baseOf(pick), 0, 6);
     }
@@ -1528,6 +1528,129 @@ export function* restock(ctx: StallContext): Script {
 }
 
 // ---------------------------------------------------------------------------
+// 6) 买主来了：拿起成品，走到摊位那一头递给他
+// ---------------------------------------------------------------------------
+
+/** 这件成品还好好地摆在托盘上（托盘摆在桌上，东西没被拿起、没收走）。 */
+export function onTray(scene: StallScene, piece: JadePiece): boolean {
+  const tray = scene.props.tray;
+  return !piece.gone && !piece.held && piece.seated?.on === tray && !tray.held && !tray.stowed;
+}
+
+/** 托盘上摆着等买主的成品；没有就是 null。 */
+export function productOnTray(scene: StallScene): JadePiece | null {
+  return scene.pieces.find((p) => p.form === "product" && onTray(scene, p)) ?? scene.pieces.find((p) => onTray(scene, p)) ?? null;
+}
+
+/** 等到 `done()` 成立（或超时），这期间视线一直跟着一个会动的点。返回是否等到了。 */
+function* watchUntil(ctx: StallContext, at: () => Vec2, done: () => boolean, timeout: number): Check {
+  let t = 0;
+  for (;;) {
+    ctx.motor.lookAt(at());
+    if (done()) return true;
+    if (t >= timeout) return false;
+    t += yield null;
+  }
+}
+
+/** 成品放回托盘上（拿在手里的话）：走回托盘边、放到托盘座上。 */
+function* backOnTray(ctx: StallContext, piece: JadePiece): Script {
+  const tray = ctx.stage.props.tray;
+  if (!piece.heldBy(ctx.motor, "R") || tray.stowed || tray.held) return;
+  holdLocal(ctx, "R", CARRY);
+  // 在桌子跟前干活都朝着桌子右边（右手伸向桌面）。
+  ctx.motor.lockFacing(1);
+  yield* walkTo(ctx, tray.point("seat").x - 34);
+  yield* setDown(ctx, piece, tray.point("seat"), 0, 6);
+  piece.seated = { on: tray, at: { ...(tray.spec.points.seat ?? { x: 14, y: -3 }) } };
+  ctx.motor.releaseHand("R");
+}
+
+/**
+ * 招呼买主：抬头看见来人 → 从托盘上拿起成品 → 走到摊位靠他那一头（桌子后面）→ 等他站定 →
+ * 伸手递过去 → 他接走了，开心地走回去。
+ *
+ * 买主没等到就走了，成品放回托盘；被打断（戳、拎走、震飞）时手里的成品落回托盘上。
+ * 已经到了买主手里的就是卖掉了，收尾不碰它（{@link cleanup} 不碰别人手里的东西）。
+ * 递到一半被打断、回来再招呼时，成品还在托盘上就重新拿，已经在手里就直接走过去。
+ */
+export function* serveBuyer(ctx: StallContext, deal: Deal): Script {
+  const { motor, speech, stage: scene, effects } = ctx;
+  const { piece, buyer } = deal;
+  const tray = scene.props.tray;
+  const spots = dealSpots(deal.end);
+  const buyerHead = (): Vec2 => buyer.geometry.head.center;
+  /** 买主还在：在路上或站在摊位前等着。 */
+  const open = (): boolean => deal.phase === "coming" || deal.phase === "waiting";
+  deal.serving = true;
+  try {
+    // 1) 抬头看见来人（打着盹也醒了）。
+    motor.lookAt(buyerHead());
+    expr(ctx, "curious");
+    motor.kick("squash", -1.4);
+    yield 0.45;
+    if (!open()) return;
+    expr(ctx, "happy");
+    // 2) 从托盘上拿起成品（在桌子跟前朝着桌子）。
+    if (!piece.heldBy(motor, "R")) {
+      if (!onTray(scene, piece)) return;
+      motor.lockFacing(1);
+      yield* walkTo(ctx, baseOf(piece).x - 42);
+      if (!open() || !onTray(scene, piece)) return;
+      if (!(yield* pickUp(ctx, piece, 6))) return;
+    }
+    holdLocal(ctx, "R", CARRY);
+    motor.lockFacing(null);
+    if (!open()) {
+      yield* backOnTray(ctx, piece);
+      return;
+    }
+    // 3) 走到靠买主那一头，转过去朝着他，等他站定。
+    yield* walkTo(ctx, spots.counterX);
+    motor.lockFacing(deal.end);
+    if (!(yield* watchUntil(ctx, buyerHead, () => deal.phase !== "coming", 25)) || deal.phase !== "waiting") {
+      motor.lockFacing(null);
+      yield* backOnTray(ctx, piece);
+      return;
+    }
+    // 4) 递过去：手伸到桌角外的交货点，停稳了才算递出来。
+    yield* reach(ctx, "R", spots.handoff, { tolerance: 2, speed: 18, timeout: 2.5 });
+    deal.offered = true;
+    motor.lookAt(buyerHead());
+    // 5) 等他接过去（他被拖开了会走回来接）。
+    yield* until(() => !piece.heldBy(motor) || deal.phase !== "waiting", 14);
+    deal.offered = false;
+    if (piece.heldBy(motor)) {
+      motor.lockFacing(null);
+      yield* backOnTray(ctx, piece);
+      return;
+    }
+    // 6) 他接走了：松手、空手收回到胸前（离肩约 0.6 臂长；收得太近软管会弯成 U 形绕在嘴边），开心，走回去。
+    motor.override("gripR", 0);
+    holdLocal(ctx, "R", { x: 44, y: -40 });
+    expr(ctx, "happy");
+    motor.kick("squash", 1.6);
+    effects.sparkle(spots.handoff, 2);
+    yield 0.35;
+    speech.say({ sprite: "bubbleGood" }, 1.7);
+    yield* watchUntil(ctx, buyerHead, () => false, 1.1);
+    motor.releaseHand("R");
+    motor.lockFacing(null);
+    expr(ctx, "smug");
+    yield* walkTo(ctx, LAYOUT.homeX);
+    motor.face(1);
+  } finally {
+    deal.serving = false;
+    deal.offered = false;
+    jadeCleanup(ctx);
+    // 被打断时手里的成品松开就落回原来的静止位置（托盘座上），重新坐回托盘：静止位置接着跟托盘走。
+    if (!piece.gone && !piece.held && piece.seated === null && !tray.stowed) {
+      piece.seated = { on: tray, at: { ...(tray.spec.points.seat ?? { x: 14, y: -3 }) } };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 空闲时的小动作（用摊位上的工具）
 // ---------------------------------------------------------------------------
 
@@ -1539,7 +1662,7 @@ const MAGNIFIER_CARRY: Vec2 = { x: 52, y: -44 };
 
 /** 打灯看石：拿起手电，贴着石头打光，石头透出翠色或没有，给出反应，再放回去。 */
 export function* inspectWithFlashlight(ctx: StallContext): Script {
-  const { motor, stage: scene, effects, rng } = ctx;
+  const { motor, speech, stage: scene, effects, rng } = ctx;
   const light = scene.props.flashlight;
   const stone = scene.stone;
   if (!light.resting || !stone || stone.held) return;
@@ -1584,11 +1707,11 @@ export function* inspectWithFlashlight(ctx: StallContext): Script {
       effects.sparkle(stone.point("center"), 4);
       expr(ctx, "happy");
       motor.kick("squash", -2.6);
-      effects.say({ sprite: "bubbleGood" }, 2.2);
+      speech.say({ sprite: "bubbleGood" }, 2.2);
     } else {
       expr(ctx, "worried");
       motor.kick("squash", 1.4);
-      effects.say({ sprite: "bubbleOops" }, 2);
+      speech.say({ sprite: "bubbleOops" }, 2);
     }
     yield 1.7;
     light.on = false;
@@ -1603,7 +1726,7 @@ export function* inspectWithFlashlight(ctx: StallContext): Script {
 
 /** 拿放大镜看石头，最后把镜子举到眼前——镜片里是放大的眼睛。 */
 export function* examineWithMagnifier(ctx: StallContext): Script {
-  const { motor, stage: scene, effects } = ctx;
+  const { motor, speech, stage: scene } = ctx;
   const lens = scene.props.magnifier;
   const stone = scene.stone;
   if (!lens.resting || !stone || stone.held) return;
@@ -1647,7 +1770,7 @@ export function* examineWithMagnifier(ctx: StallContext): Script {
     motor.override("eyeSize", null);
     motor.setBias("lookX", null);
     expr(ctx, "smug");
-    effects.say({ text: "hmm…" }, 1.4);
+    speech.say({ text: "hmm…" }, 1.4);
     yield 1;
     expr(ctx, "neutral");
     holdLocal(ctx, "R", MAGNIFIER_CARRY);
@@ -1672,7 +1795,7 @@ export const SHOW_WAIT = 28;
 /**
  * 按这块料走到哪一步、老板心里的把握，决定下一步：
  * 原石先看；看完拿不准就擦窗（只见雾可能再擦一次）；然后切；切完按配方一道道加工；
- * 展示完晾一会儿，收摊换下一块。
+ * 展示完等买主：卖掉了或晾够了，收摊换下一块。
  */
 export function nextBusinessStep(ctx: StallContext, idleSinceShown: number): BusinessStep | null {
   const w = ctx.stage.work;
@@ -1689,8 +1812,9 @@ export function nextBusinessStep(ctx: StallContext, idleSinceShown: number): Bus
     case "cut":
       return "craftStep";
     case "shown":
-      // 成品摆出来之后坐着等买主，等一阵再收摊换料。
-      return idleSinceShown > SHOW_WAIT ? "restock" : null;
+      // 成品摆出来之后坐着等买主：卖掉了就收摊换下一块；没人来就等一阵再收。买主在路上或在摊位前时不收。
+      if (w.sold) return "restock";
+      return idleSinceShown > SHOW_WAIT && !w.deal ? "restock" : null;
   }
 }
 

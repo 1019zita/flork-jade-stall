@@ -4,6 +4,8 @@ import { distance, pointInPolygon, polygonArea, polylineLength } from "../../src
 import { Rng } from "../../src/living/core/random";
 import { ActionRunner, Coroutine, all, until, type Script } from "../../src/living/motion/actions";
 import { EXPRESSIONS, GESTURES, type ExpressionId } from "../../src/living/motion/expressions";
+import { Actor } from "../../src/living/cast/actor";
+import { actorContext } from "../../src/living/motion/action-library";
 import { examineWithMagnifier, inspectWithFlashlight, type StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import { ARMS, BODY, EYES, GROUND_OFFSET, SIDES } from "../../src/living/rig/flork-model";
@@ -20,11 +22,11 @@ function makeWorld(seed = 7) {
   const motor = new CharacterMotor(scene.environment(), { x: LAYOUT.homeX, y: LAYOUT.floorY - GROUND_OFFSET }, { facing: 1, seed });
   const rng = new Rng(seed);
   const effects = new Effects(rng);
-  const ctx: StallContext = { motor, stage: scene, effects, rng };
+  const ctx: StallContext = actorContext(new Actor("host", motor), scene, effects, rng);
   const runner = new ActionRunner();
   const step = (): void => {
     runner.step(DT);
-    motor.step(DT);
+    ctx.actor.step(DT);
     scene.update(DT, motor);
     effects.update(DT, scene.bounds());
   };
@@ -232,11 +234,11 @@ describe("actions are arrival-driven and keep contact by construction", () => {
       for (const prop of Object.values(w.scene.props)) {
         const before = holders.get(prop.spec.id) ?? null;
         if (prop.holder) {
-          const gap = distance(prop.pos, w.motor.handEnd(prop.holder));
+          const gap = distance(prop.pos, w.motor.handEnd(prop.holder.side));
           log.maxHeldGap = Math.max(log.maxHeldGap, gap);
           if (before === null) log.attachGap.push(gap);
         }
-        holders.set(prop.spec.id, prop.holder);
+        holders.set(prop.spec.id, prop.holder?.side ?? null);
       }
       if (w.scene.stone!.glow.y > 0.5) log.glowed = true;
       for (const side of SIDES) {
@@ -281,7 +283,7 @@ describe("actions are arrival-driven and keep contact by construction", () => {
       w.step();
       i += 1;
     }
-    expect(w.scene.props.flashlight.holder).toBe("R");
+    expect(w.scene.props.flashlight.holder?.side).toBe("R");
     w.runner.cancel();
     expect(w.scene.props.flashlight.holder).toBeNull();
     expect(w.motor.handGoal("R").kind).toBe("auto");

@@ -1,3 +1,4 @@
+import type { Actor } from "../cast/actor";
 import type { Vec2 } from "../core/math";
 import type { JadePainter } from "../jade/jade-painter";
 import type { Side } from "../rig/flork-model";
@@ -14,7 +15,7 @@ import type { SpriteStore } from "./images";
  * “谁挡住谁”是场景的事——摊位上桌布挡住腿、伸到桌面上的手画在桌子前面，工位上桌沿挡住肚子。
  */
 export interface StagePainter<S extends Stage = Stage> {
-  /** 画场景和角色（角色通过 `kit.actor` 画，见 {@link PaintKit}）。 */
+  /** 画场景和角色（主角和访客都通过 `kit.actor` 画，见 {@link PaintKit}）。 */
   paint(ctx: CanvasRenderingContext2D, view: View, frame: Frame<S>, kit: PaintKit): void;
   /** 这一帧场景这部分会画到的世界范围（静止部分、晃动余量、道具、光效）。 */
   bounds(frame: Frame<S>): Box;
@@ -29,13 +30,13 @@ export interface PaintKit {
   readonly character: CharacterPainter;
   readonly jade: JadePainter;
   readonly sprites: SpriteStore;
-  /** 角色脚下的影子（落在场景地面上，离地越高越小越淡）。 */
-  shadow(): void;
+  /** 角色脚下的影子（落在他走的地面上，离地越高越小越淡）。 */
+  shadow(actor: Actor): void;
   /**
-   * 角色：腿、身后的手臂、身体、身前的手臂。`arm` 画一只手臂连同手里的东西；`skip` 为真的手臂这里不画，
-   * 由场景放到别的层里（伸到桌面上的手）。彩蛋恢复时角色要压在一切之上，合成器会把这一遍挪到最后画。
+   * 一个角色：腿、身后的手臂、身体、身前的手臂。`arm` 画一只手臂连同手里的东西；`skip` 为真的手臂这里不画，
+   * 由场景放到别的层里（伸到桌面上的手）。彩蛋恢复时主角要压在一切之上，合成器会把他这一遍挪到最后画。
    */
-  actor(arm: (side: Side) => void, skip: (side: Side) => boolean): void;
+  actor(actor: Actor, arm: (side: Side) => void, skip: (side: Side) => boolean): void;
 }
 
 /** 画面签名的写入口（世界量在这里换算成 CSS 像素）。 */

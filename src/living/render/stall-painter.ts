@@ -1,3 +1,4 @@
+import type { Actor } from "../cast/actor";
 import type { Vec2 } from "../core/math";
 import { JadePiece } from "../jade/piece";
 import type { CharacterMotor } from "../motion/motor";
@@ -14,8 +15,9 @@ const LENS_ZOOM = 1.75;
  * 赌石摊的画法：角色各层与桌子、道具、光束、镜片按深度穿插。
  *
  * 层序（后 → 前）：收在桌下的工具 → 影子 → 凳子 → 腿 → 身后手臂 → 身体 → 身前手臂 → 桌子/招牌 → 桌上道具
- *                  → 光束 → 伸到桌面上的手臂与手持道具 → 放大镜镜片（之后由合成器画粒子、漫画标记、气泡）。
+ *                  → 光束 → 伸到桌面上的手臂与手持道具 → 放大镜镜片 → 来访的人（之后由合成器画粒子、漫画标记、气泡）。
  * 手臂是否“在桌子前”由场景的层级状态决定（手抬过桌沿才切换），所以不会出现手穿过桌面的错误。
+ * 来访的人走在屏幕地面（前排）上，站在摊位前面，所以整个人画在摊位之后。
  */
 export class StallPainter implements StagePainter<StallScene> {
   private lensCanvas: HTMLCanvasElement | null = null;
@@ -24,19 +26,23 @@ export class StallPainter implements StagePainter<StallScene> {
   private scene: StallScene | null = null;
 
   paint(ctx: CanvasRenderingContext2D, view: View, frame: Frame<StallScene>, kit: PaintKit): void {
-    const { motor, stage: scene, time } = frame;
+    const { host, stage: scene, time } = frame;
+    const { motor } = host;
     const geo = motor.geometry;
     this.scene = scene;
-    const held: Record<Side, Prop[]> = { L: [], R: [] };
     const props = scene.allProps();
-    for (const prop of props) if (prop.holder) held[prop.holder].push(prop);
-    const magnifierHand = scene.props.magnifier.holder;
+    const magnifier = scene.props.magnifier;
+    const magnifierHand = magnifier.heldBy(motor) ? (magnifier.holder?.side ?? null) : null;
 
-    const drawArm = (side: Side): void => {
-      for (const prop of held[side]) this.drawProp(ctx, kit, prop, time);
-      kit.character.arm(ctx, geo, side, time);
-      if (scene.gloved[side]) this.drawMitten(ctx, kit, motor, side);
-    };
+    // 一只手臂连同这只手里的东西（手套只有老板戴）。
+    const armOf =
+      (actor: Actor) =>
+      (side: Side): void => {
+        for (const prop of props) if (prop.heldBy(actor.motor, side)) this.drawProp(ctx, kit, prop, time);
+        kit.character.arm(ctx, actor.motor.geometry, side, time);
+        if (actor === host && scene.gloved[side]) this.drawMitten(ctx, kit, motor, side);
+      };
+    const drawArm = armOf(host);
 
     const shk = scene.shake;
     const shkA = scene.shakeAngle;
@@ -56,13 +62,13 @@ export class StallPainter implements StagePainter<StallScene> {
     if (shaking) ctx.restore();
 
     // 影子：落在他正下方的地面上（摊位后排或屏幕地面）。
-    kit.shadow();
+    kit.shadow(host);
 
     // 桌子后面右端的小板凳（在角色身后、桌子后面）。腿压在凳子上的地方先垫一道纸色衬边。
     const stool = LAYOUT.stool;
     drawSprite(ctx, kit.sprites.get("stool"), { x: stool.at.x + shk.x * 1.2, y: stool.at.y + shk.y * 1.2 }, stool.base, stool.scale, shkA);
     // 伸到桌面上的手、举着放大镜的手不在这一层。
-    kit.actor(drawArm, (side) => scene.handOver[side] || side === magnifierHand);
+    kit.actor(host, drawArm, (side) => scene.handOver[side] || side === magnifierHand);
 
     // 桌子与招牌。
     if (shaking) {
@@ -140,6 +146,12 @@ export class StallPainter implements StagePainter<StallScene> {
         ctx.restore();
       }
       kit.character.arm(ctx, geo, magnifierHand, time);
+    }
+
+    // 来访的人：站在桌前的屏幕地面上，整个人在摊位前面。
+    for (const visitor of frame.visitors) {
+      kit.shadow(visitor);
+      kit.actor(visitor, armOf(visitor), () => false);
     }
   }
 
