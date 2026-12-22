@@ -1,0 +1,42 @@
+import { OfficeRoutine, type OfficePerformable } from "../behavior/office-routine";
+import { OfficePainter } from "../render/office-painter";
+import { OfficeScene } from "../scene/office-scene";
+import type { Form } from "./form";
+
+/** 控制台闲置页：工位上能直接叫它做的小动作。 */
+const OFFICE_IDLE: ReadonlyArray<{ title: string; actions: ReadonlyArray<readonly [OfficePerformable, string]> }> = [
+  {
+    title: "转椅上",
+    actions: [
+      ["sit", "坐回转椅"],
+      ["doze", "打瞌睡"],
+    ],
+  },
+  {
+    title: "找乐子",
+    actions: [
+      ["whistle", "吹口哨"],
+      ["lookAround", "东张西望"],
+      ["stretch", "伸懒腰"],
+      ["wave", "挥手"],
+    ],
+  },
+];
+
+/**
+ * B 形态：程序员工位（网址带 `?form=office`）。现在只有布景：桌子、转椅、显示器、键盘、杯子、眼镜，主角坐在转椅上歇着。
+ * 本职工作（敲代码、凑近看屏幕、喝咖啡、趴桌上睡）和来访的同事以后再加。控制台的隐藏入口是桌上的便利贴。
+ */
+export function officeForm(): Form<OfficeScene> {
+  const stage = new OfficeScene();
+  return {
+    id: "office",
+    stage,
+    painter: new OfficePainter(),
+    routine: (ctx) => new OfficeRoutine(ctx),
+    visits: () => [],
+    panel: () => ({ idle: OFFICE_IDLE, entry: "桌上的便利贴" }),
+    status: () => `工位  主角在${stage.hostInFront ? "布景前面" : "转椅那一排"}`,
+    phase: () => "office",
+  };
+}

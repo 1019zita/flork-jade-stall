@@ -402,29 +402,37 @@ export function* landed(ctx: ActorContext, impact: number): Script {
 }
 
 /**
- * 从屏幕别处走回家（全屏时被扔远了）：沿屏幕地面走到家的一头，再沿坡走进去（摊位上就是走进桌子后面）。
- * 走得远就小跑着赶回去，回到家再接着干活或坐回去。
+ * 从屏幕别处走回家（全屏时被扔远了）：按场景给的路线走（摊位上沿屏幕地面走到近的那头、再沿坡走进桌子后面；
+ * 工位上桌子挡着右边，只能绕到左边再上坡）。走得远就小跑着赶回去，回到家再接着干活或坐回去。
  */
 export function* returnHome(ctx: ActorContext): Script {
   const { motor, speech, stage } = ctx;
   if (stage.atHome(motor.root.x)) return;
   try {
-    const { minX, maxX } = stage.home;
-    const fromLeft = motor.root.x < minX;
-    const target = fromLeft ? minX + 14 : maxX - 14;
+    const route = stage.homeRoute(motor.root.x);
+    let length = 0;
+    let from = motor.root.x;
+    for (const x of route) {
+      length += Math.abs(x - from);
+      from = x;
+    }
     motor.lookAt(null);
-    motor.face(fromLeft ? 1 : -1);
-    const far = Math.abs(target - motor.root.x) > 120;
-    if (far) {
+    if (route.length > 0) motor.face(route[0] >= motor.root.x ? 1 : -1);
+    if (length > 120) {
       expr(ctx, "annoyed");
       speech.say({ text: "..." }, 1.1);
       yield 0.5;
       motor.pace = 1.7;
     }
     expr(ctx, "neutral");
-    yield* walkTo(ctx, target);
+    let heading = motor.facing;
+    for (const target of route) {
+      heading = target >= motor.root.x ? 1 : -1;
+      motor.face(heading);
+      yield* walkTo(ctx, target);
+    }
     motor.pace = 1;
-    motor.face(fromLeft ? 1 : -1);
+    motor.face(heading);
     yield 0.2;
   } finally {
     motor.pace = 1;
@@ -437,7 +445,7 @@ export function* returnHome(ctx: ActorContext): Script {
 // ---------------------------------------------------------------------------
 
 /**
- * 走到场景的座位边（摊位上是桌子后面的小板凳），蓄力一跳坐上去，坐稳了再转过来朝着摊子（等客）。
+ * 走到场景的座位边（摊位上是桌子后面的小板凳，工位上是转椅），蓄力一跳坐上去，坐稳了再转过来朝着家的方向。
  * 坐着本身是运动层的状态（不是一段动画）：之后的小动作照常做，要干活时一走路就会先跳下来。
  */
 export function* goSit(ctx: ActorContext): Script {
@@ -458,8 +466,8 @@ export function* goSit(ctx: ActorContext): Script {
     yield* until(() => motor.seated, 1.2);
     motor.lookAt(null);
     yield 0.35;
-    // 坐稳了转过来：朝着摊子和来往的客人。
-    motor.face(-1);
+    // 坐稳了转过来朝着家的方向（摊位上朝着摊子和来往的客人，工位上朝着桌子）。
+    motor.face(stage.home.facing);
     motor.legSwing = 0.3;
     yield 0.4;
   } finally {

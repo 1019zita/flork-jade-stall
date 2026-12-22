@@ -8,10 +8,10 @@ import { CELL, sampleBranch, stillJadePainter, type BranchCell } from "./jade-ga
 /**
  * 控制台：营业、闲置、表情、设置分页。
  *
- * - 营业：13 个结果分支可以单独挑出来看（样张：原石 → 打灯 → 擦窗 → 切开 → 每种成品），
+ * - 营业（只有摊位有）：13 个结果分支可以单独挑出来看（样张：原石 → 打灯 → 擦窗 → 切开 → 每种成品），
  *   也可以让 Flork 当场换成这块料，按流程一步步做或快进做完。
- * - 闲置：和营业无关的小动作。
- * - 发布版默认不显示，入口是隐藏的（见 living-app 的招牌连点）。
+ * - 闲置：和营业无关的小动作（由形态给出，见 {@link PanelHooks.idle}）。
+ * - 发布版默认不显示，入口是隐藏的（见 living-app 的连点入口：摊位前的小招牌、工位桌上的便利贴）。
  */
 
 export interface PanelToggle {
@@ -34,20 +34,38 @@ export interface BusinessInfo {
   forcedRecipe: RecipeId | null;
 }
 
-export interface PanelHooks {
-  onExpression(id: ExpressionId): void;
-  onAction(name: Performable): void;
+/** 营业页（摊位：换料、指定成品、营业流程）。 */
+export interface BusinessHooks {
+  info(): BusinessInfo;
   /** 换一块料：之后进货固定成这个结果分支（null = 随机），并让 Flork 立刻去换。 */
   onBranch(id: ResultId | null): void;
   /** 指定这块料做成什么（null = 随缘）。 */
   onRecipe(id: RecipeId | null): void;
+}
+
+/** 闲置页的一组小动作。 */
+export interface IdleGroup {
+  title: string;
+  /** [动作名（交给 onAction，由形态的本职工作认）, 按钮上的字]。 */
+  actions: ReadonlyArray<readonly [string, string]>;
+}
+
+export interface PanelHooks {
+  onExpression(id: ExpressionId): void;
+  /** 直接叫它做某个动作（不认识的名字什么都不做，见 Routine.performer）。 */
+  onAction(name: string): void;
   /** 现在就叫一位来访的人来演这一场（不等节奏）；场景眼下演不了就返回 false。 */
   visit(name: string): boolean;
   autonomy: PanelToggle;
   speed: { get(): number; set(value: number): void };
   toggles: PanelToggle[];
-  business(): BusinessInfo;
   readout(): string;
+  /** 营业页；形态没有（工位还没有本职工作）就不显示这一页。 */
+  business?: BusinessHooks;
+  /** 闲置页的小动作，按组排。 */
+  idle: readonly IdleGroup[];
+  /** 隐藏入口是什么（提示文字里用）：“摊位前的小招牌”“桌上的便利贴”…… */
+  entry: string;
 }
 
 /** 面板放在哪里（CSS 像素，相对窗口）。 */
@@ -92,30 +110,6 @@ export function nextFlowSteps(stage: WorkStage): Performable[] {
   }
 }
 
-const IDLE: ReadonlyArray<{ title: string; actions: ReadonlyArray<readonly [Performable, string]> }> = [
-  {
-    title: "站着找乐子",
-    actions: [
-      ["whistle", "吹口哨"],
-      ["lookAround", "东张西望"],
-      ["stretch", "伸懒腰"],
-      ["wave", "挥手"],
-      ["stroll", "溜达"],
-      ["inspect", "打灯瞄一眼"],
-      ["magnifier", "放大镜瞧瞧"],
-    ],
-  },
-  {
-    title: "凳子上",
-    actions: [
-      ["sit", "坐凳子"],
-      ["swingLegs", "晃腿"],
-      ["waitCustomers", "等客"],
-      ["doze", "打瞌睡"],
-    ],
-  },
-];
-
 const SPEEDS: ReadonlyArray<readonly [number, string]> = [
   [0.25, "慢放 ¼"],
   [1, "正常"],
@@ -133,28 +127,16 @@ const TAB_KEY = "florkpet.panel.tab";
 const REFRESH_MS = 250;
 
 export class ControlPanel {
-  private tab: TabId = "business";
+  private tab: TabId = "idle";
   private lastRefresh = -Infinity;
-  /** 上次写进 DOM 的营业状态（没变就不碰 DOM）。 */
-  private shownKey = "";
-  private cardBranch: ResultId | null | undefined = undefined;
 
   private readonly tabButtons = new Map<TabId, HTMLButtonElement>();
   private readonly pages = new Map<TabId, HTMLElement>();
-  private readonly branchChips = new Map<ResultId | "random", HTMLButtonElement>();
-  private readonly flowButtons = new Map<Performable, HTMLButtonElement>();
   private readonly speedButtons: Array<{ button: HTMLButtonElement; value: number }> = [];
   private readonly toggleButtons: Array<{ button: HTMLButtonElement; toggle: PanelToggle }> = [];
-  private productCells: Array<{ cell: HTMLElement; recipe: RecipeId }> = [];
+  /** 营业页（形态有营业流程时才有）。 */
+  private readonly business: BusinessPage | null;
 
-  private readonly status: HTMLElement;
-  private readonly cardTitle: HTMLElement;
-  private readonly stageCard: HTMLElement;
-  private readonly productCard: HTMLElement;
-  private readonly productHint: HTMLElement;
-  private readonly anyRecipe: HTMLButtonElement;
-  private readonly buyerButton: HTMLButtonElement;
-  private readonly flowHint: HTMLElement;
   private readonly autoButton: HTMLButtonElement;
   private readonly readoutEl: HTMLElement;
 
@@ -173,78 +155,22 @@ export class ControlPanel {
       this.refresh(true);
     });
     this.autoButton.className = "auto";
-    this.autoButton.title = "开着时它会自己营业、自己找乐子；关掉就只听你的";
+    this.autoButton.title = "开着时它会自己忙、自己找乐子；关掉就只听你的";
     const close = button("×", () => this.hide());
     close.className = "close";
-    close.title = "关上（再连点摊位前的小招牌 5 下就能打开）";
+    close.title = `关上（再连点${hooks.entry} 5 下就能打开）`;
     header.append(title, this.autoButton, close);
 
     const tabs = el("nav", "tabs");
     for (const [id, label] of TABS) {
+      if (id === "business" && !hooks.business) continue;
       const b = button(label, () => this.setTab(id));
       this.tabButtons.set(id, b);
       tabs.appendChild(b);
     }
     root.append(header, tabs);
 
-    // ---------------- 营业 ----------------
-    const biz = this.page("business");
-    this.status = el("div", "status");
-    biz.appendChild(this.status);
-
-    biz.appendChild(heading("换一块料", "之后进货都固定成它"));
-    const branches = el("div", "chips branches");
-    const random = button("随机", () => hooks.onBranch(null));
-    random.className = "chip random";
-    this.branchChips.set("random", random);
-    branches.appendChild(random);
-    for (const id of RESULT_IDS) {
-      const def = RESULTS[id];
-      const chip = button(def.name, () => hooks.onBranch(id));
-      chip.className = `chip tier-${def.tier}`;
-      chip.title = `${TIER_LABEL[def.tier]} · ${def.skin.name} · ${id}`;
-      this.branchChips.set(id, chip);
-      branches.appendChild(chip);
-    }
-    biz.appendChild(branches);
-
-    this.cardTitle = heading("", "样张");
-    biz.appendChild(this.cardTitle);
-    this.stageCard = el("div", "card stages");
-    biz.appendChild(this.stageCard);
-
-    const productHead = heading("做成什么", "点一个指定成品");
-    this.anyRecipe = button("随缘", () => hooks.onRecipe(null));
-    this.anyRecipe.className = "chip any-recipe";
-    productHead.appendChild(this.anyRecipe);
-    biz.appendChild(productHead);
-    this.productCard = el("div", "card products");
-    biz.appendChild(this.productCard);
-    this.productHint = el("div", "hint");
-    biz.appendChild(this.productHint);
-
-    biz.appendChild(heading("营业流程", "高亮的是下一步"));
-    const flow = el("div", "flow");
-    // 成品摆出来以后买主会自己来；这里可以直接叫一位（不等）。
-    this.buyerButton = button("叫买主来", () => {
-      this.flowHint.textContent = hooks.visit("buyer") ? "" : "成品摆在托盘上、摊位旁边站得下人、眼下没有别的客人时才叫得来。";
-    });
-    this.buyerButton.title = "成品摆出来以后，买主会从屏幕那一边走过来买走它";
-    FLOW.forEach(([action, label], i) => {
-      if (action === "jadeRestock") flow.append(this.buyerButton, el("span", "arrow", "›"));
-      const b = button(label, () => hooks.onAction(action));
-      this.flowButtons.set(action, b);
-      flow.appendChild(b);
-      // 加工一道 / 加工到底 是同一步的两种做法，中间不画箭头。
-      if (i < FLOW.length - 1 && action !== "jadeCraft") flow.appendChild(el("span", "arrow", "›"));
-    });
-    const next = button("▶ 自动下一步", () => hooks.onAction("jadeNext"));
-    next.className = "next-step";
-    flow.appendChild(next);
-    biz.appendChild(flow);
-    this.flowHint = el("div", "hint");
-    biz.appendChild(this.flowHint);
-
+    // 速度：有营业页时放在营业流程下面，否则放在闲置页。
     const speeds = el("div", "chips speeds");
     speeds.appendChild(el("span", "label", "速度"));
     for (const [value, label] of SPEEDS) {
@@ -256,11 +182,19 @@ export class ControlPanel {
       this.speedButtons.push({ button: b, value });
       speeds.appendChild(b);
     }
-    biz.appendChild(speeds);
+
+    // ---------------- 营业 ----------------
+    if (hooks.business) {
+      const page = this.page("business");
+      this.business = new BusinessPage(page, hooks.business, hooks);
+      page.appendChild(speeds);
+    } else {
+      this.business = null;
+    }
 
     // ---------------- 闲置 ----------------
     const idle = this.page("idle");
-    for (const group of IDLE) {
+    for (const group of hooks.idle) {
       idle.appendChild(heading(group.title));
       const row = el("div", "chips");
       for (const [action, label] of group.actions) {
@@ -270,6 +204,7 @@ export class ControlPanel {
       }
       idle.appendChild(row);
     }
+    if (!this.business) idle.appendChild(speeds);
     idle.appendChild(el("div", "hint", "做完这一下，如果“自己忙”开着，它会接着自己安排。"));
 
     // ---------------- 表情 ----------------
@@ -301,10 +236,10 @@ export class ControlPanel {
     settings.appendChild(heading("状态"));
     this.readoutEl = el("div", "readout");
     settings.appendChild(this.readoutEl);
-    settings.appendChild(el("div", "hint", "隐藏入口：连点摊位前的小招牌 5 下，打开或关上控制台。"));
+    settings.appendChild(el("div", "hint", `隐藏入口：连点${hooks.entry} 5 下，打开或关上控制台。`));
 
     const saved = localStorage.getItem(TAB_KEY) as TabId | null;
-    this.setTab(saved && this.pages.has(saved) ? saved : "business");
+    this.setTab(saved && this.pages.has(saved) ? saved : this.business ? "business" : "idle");
   }
 
   get visible(): boolean {
@@ -350,16 +285,117 @@ export class ControlPanel {
   private refresh(force: boolean): void {
     if (this.root.hidden) return;
     this.autoButton.classList.toggle("on", this.hooks.autonomy.get());
+    const speed = this.hooks.speed.get();
+    for (const { button: b, value } of this.speedButtons) b.classList.toggle("on", Math.abs(value - speed) < 1e-6);
     if (this.tab === "settings") {
       const text = this.hooks.readout();
       if (this.readoutEl.textContent !== text) this.readoutEl.textContent = text;
       for (const { button: b, toggle } of this.toggleButtons) b.classList.toggle("on", toggle.get());
     }
-    if (this.tab !== "business") return;
+    if (this.tab === "business") this.business?.refresh(force);
+  }
 
-    const info = this.hooks.business();
-    const speed = this.hooks.speed.get();
-    const key = JSON.stringify([info, speed]);
+  private page(id: TabId): HTMLElement {
+    const page = el("section", "page");
+    page.dataset.tab = id;
+    this.pages.set(id, page);
+    this.root.appendChild(page);
+    return page;
+  }
+
+  private setTab(id: TabId): void {
+    this.tab = id;
+    localStorage.setItem(TAB_KEY, id);
+    for (const [tab, b] of this.tabButtons) b.classList.toggle("active", tab === id);
+    for (const [tab, page] of this.pages) page.hidden = tab !== id;
+    this.refresh(true);
+  }
+}
+
+/** 营业页（摊位）：营业状态、换料、样张、指定成品、营业流程。 */
+class BusinessPage {
+  /** 上次写进 DOM 的营业状态（没变就不碰 DOM）。 */
+  private shownKey = "";
+  private cardBranch: ResultId | null | undefined = undefined;
+
+  private readonly branchChips = new Map<ResultId | "random", HTMLButtonElement>();
+  private readonly flowButtons = new Map<Performable, HTMLButtonElement>();
+  private productCells: Array<{ cell: HTMLElement; recipe: RecipeId }> = [];
+
+  private readonly status: HTMLElement;
+  private readonly cardTitle: HTMLElement;
+  private readonly stageCard: HTMLElement;
+  private readonly productCard: HTMLElement;
+  private readonly productHint: HTMLElement;
+  private readonly anyRecipe: HTMLButtonElement;
+  private readonly buyerButton: HTMLButtonElement;
+  private readonly flowHint: HTMLElement;
+
+  constructor(
+    page: HTMLElement,
+    private readonly hooks: BusinessHooks,
+    panel: Pick<PanelHooks, "onAction" | "visit">,
+  ) {
+    this.status = el("div", "status");
+    page.appendChild(this.status);
+
+    page.appendChild(heading("换一块料", "之后进货都固定成它"));
+    const branches = el("div", "chips branches");
+    const random = button("随机", () => hooks.onBranch(null));
+    random.className = "chip random";
+    this.branchChips.set("random", random);
+    branches.appendChild(random);
+    for (const id of RESULT_IDS) {
+      const def = RESULTS[id];
+      const chip = button(def.name, () => hooks.onBranch(id));
+      chip.className = `chip tier-${def.tier}`;
+      chip.title = `${TIER_LABEL[def.tier]} · ${def.skin.name} · ${id}`;
+      this.branchChips.set(id, chip);
+      branches.appendChild(chip);
+    }
+    page.appendChild(branches);
+
+    this.cardTitle = heading("", "样张");
+    page.appendChild(this.cardTitle);
+    this.stageCard = el("div", "card stages");
+    page.appendChild(this.stageCard);
+
+    const productHead = heading("做成什么", "点一个指定成品");
+    this.anyRecipe = button("随缘", () => hooks.onRecipe(null));
+    this.anyRecipe.className = "chip any-recipe";
+    productHead.appendChild(this.anyRecipe);
+    page.appendChild(productHead);
+    this.productCard = el("div", "card products");
+    page.appendChild(this.productCard);
+    this.productHint = el("div", "hint");
+    page.appendChild(this.productHint);
+
+    page.appendChild(heading("营业流程", "高亮的是下一步"));
+    const flow = el("div", "flow");
+    // 成品摆出来以后买主会自己来；这里可以直接叫一位（不等）。
+    this.buyerButton = button("叫买主来", () => {
+      this.flowHint.textContent = panel.visit("buyer") ? "" : "成品摆在托盘上、摊位旁边站得下人、眼下没有别的客人时才叫得来。";
+    });
+    this.buyerButton.title = "成品摆出来以后，买主会从屏幕那一边走过来买走它";
+    FLOW.forEach(([action, label], i) => {
+      if (action === "jadeRestock") flow.append(this.buyerButton, el("span", "arrow", "›"));
+      const b = button(label, () => panel.onAction(action));
+      this.flowButtons.set(action, b);
+      flow.appendChild(b);
+      // 加工一道 / 加工到底 是同一步的两种做法，中间不画箭头。
+      if (i < FLOW.length - 1 && action !== "jadeCraft") flow.appendChild(el("span", "arrow", "›"));
+    });
+    const next = button("▶ 自动下一步", () => panel.onAction("jadeNext"));
+    next.className = "next-step";
+    flow.appendChild(next);
+    page.appendChild(flow);
+    this.flowHint = el("div", "hint");
+    page.appendChild(this.flowHint);
+  }
+
+  refresh(force: boolean): void {
+    const info = this.hooks.info();
+    const key = JSON.stringify(info);
     if (!force && key === this.shownKey) return;
     this.shownKey = key;
 
@@ -399,7 +435,6 @@ export class ControlPanel {
     for (const [action, b] of this.flowButtons) b.classList.toggle("next", next.has(action));
     this.buyerButton.classList.toggle("next", info.stage === "shown");
     if (info.stage !== "shown") this.flowHint.textContent = "";
-    for (const { button: b, value } of this.speedButtons) b.classList.toggle("on", Math.abs(value - speed) < 1e-6);
   }
 
   private renderCard(branch: ResultId | null): void {
@@ -425,22 +460,6 @@ export class ControlPanel {
       this.productCells.push({ cell: node, recipe: rid });
       this.productCard.appendChild(node);
     });
-  }
-
-  private page(id: TabId): HTMLElement {
-    const page = el("section", "page");
-    page.dataset.tab = id;
-    this.pages.set(id, page);
-    this.root.appendChild(page);
-    return page;
-  }
-
-  private setTab(id: TabId): void {
-    this.tab = id;
-    localStorage.setItem(TAB_KEY, id);
-    for (const [tab, b] of this.tabButtons) b.classList.toggle("active", tab === id);
-    for (const [tab, page] of this.pages) page.hidden = tab !== id;
-    this.refresh(true);
   }
 }
 

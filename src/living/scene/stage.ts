@@ -42,6 +42,11 @@ export interface Stage {
   floorAt(x: number): number;
   /** 人在家里（场景的活动范围内），而不是被扔到了屏幕别处。 */
   atHome(x: number): boolean;
+  /**
+   * 不在家时怎么走回去：依次走到这些 x，最后一个在家里。
+   * 摊位两头都有坡，走近的那头；工位右边被桌子挡着，在桌前要先绕到左边再上坡。
+   */
+  homeRoute(x: number): readonly number[];
   /** 坐的地方：坐下时身体底边中点（root）落在这里。 */
   seat(): Vec2;
   /** 场景里所有道具（绘制、更新、点击都遍历它）。 */

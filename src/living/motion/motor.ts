@@ -1001,18 +1001,26 @@ export class CharacterMotor {
         const foot = this.feet[side];
         const hip = this.geometry.hips[side];
         let target: Vec2;
+        let toe = 0.9;
         if (sittingStill) {
           // 坐在凳子上：腿从凳沿往前下方伸着、几乎伸直（膝盖朝前），左右交替悠荡，脚尖悬空不着地。
           const phase = side === "L" ? 0 : Math.PI;
           const swing = Math.sin(this.time * 2.6 + phase) * 5 * this.legSwing + noise1(this.time * 0.7 + (side === "L" ? 0 : 4), 41) * 1.2;
           const len = LEGS[side].length * this.scale;
           target = { x: hip.x + (11 + swing) * mirror * this.scale, y: hip.y + len * 0.86 - Math.abs(swing) * 0.35 * this.scale };
+          // 座位矮（工位的转椅）、腿够得着地时：脚踩在地上、脚掌放平，悠荡只剩在地上挪一挪。
+          // 摊位的高凳够不着地，离地还远，这里不起作用。
+          const ground = this.floorAt(target.x);
+          toe = 0.55 * (1 - smoothstep(-3, 0, target.y - ground));
+          target.y = Math.min(target.y, ground);
         } else {
           const swing = noise1(this.time * 2.3 + (side === "L" ? 0 : 5), 31) * 4;
           target = { x: hip.x + LEGS[side].restFoot.x * 0.25 * mirror + swing, y: hip.y + LEGS[side].length * this.scale * 0.96 };
         }
-        this.pose.feet[side] = foot.air.step(dt, target);
-        const toe = sittingStill ? 0.55 : 0.9;
+        const placed = foot.air.step(dt, target);
+        // 弹簧过冲也不能把脚踩进地里。
+        if (sittingStill) placed.y = Math.min(placed.y, this.floorAt(placed.x));
+        this.pose.feet[side] = placed;
         this.pose.footAngle[side] = mirror > 0 ? toe : Math.PI - toe;
         this.pose.legBend[side] = this.kneeSide(side);
       }

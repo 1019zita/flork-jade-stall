@@ -410,6 +410,11 @@ export class StallScene implements Stage {
     return x >= LAYOUT.minX - 1 && x <= LAYOUT.maxX + 1;
   }
 
+  /** 摊位两头都有坡：从近的那头沿坡走进桌子后面。 */
+  homeRoute(x: number): readonly number[] {
+    return [x < LAYOUT.minX ? LAYOUT.minX + 14 : LAYOUT.maxX - 14];
+  }
+
   /**
    * 角色运动层需要知道的环境：地面、活动范围、手如何绕过桌沿。
    * 返回的是活的视图：全屏时窗口尺寸、摊位位置一变，活动范围立刻跟着变。

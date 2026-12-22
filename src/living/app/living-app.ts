@@ -23,6 +23,7 @@ import { TauriWindowShell } from "../../shell/window/tauri-window-shell";
 import type { WindowShell } from "../../shell/window/window-shell";
 import type { Form } from "./form";
 import { FramePacer, pacingEpsilon } from "./frame-pacer";
+import { officeForm } from "./office-form";
 import { stallForm } from "./stall-form";
 import { TapCounter } from "./tap-counter";
 
@@ -130,7 +131,8 @@ export class LivingApp {
 
     const seed = Number(params.get("seed") ?? "20261213") || 20261213;
     const rng = new Rng(seed);
-    this.form = stallForm(seed, params);
+    // 形态：默认是赌石摊；`?form=office` 是程序员工位（B 形态，还在搭）。
+    this.form = params.get("form") === "office" ? officeForm() : stallForm(seed, params);
     this.stage = this.form.stage;
 
     this.canvas = document.createElement("canvas");
@@ -152,7 +154,7 @@ export class LivingApp {
     this.applyScreen();
     const home = stage.home;
     this.motor = new CharacterMotor(stage.environment(), { x: home.x, y: home.floorY - GROUND_OFFSET }, { facing: home.facing, seed });
-    // 开张时坐着（摊位上是桌子后面的凳子，等客；开始干活时再跳下来）。
+    // 开张时坐着（摊位上是桌子后面的凳子，等客；工位上是转椅。开始干活时再跳下来）。
     this.motor.seatAt(stage.seat());
     this.actor = new Actor("host", this.motor);
     this.effects = new Effects(rng);
@@ -183,7 +185,7 @@ export class LivingApp {
       await this.passthrough.start();
     }
 
-    // 控制台：发布版默认不显示，入口是隐藏的（连点摊位前的小招牌 5 下）；开发模式或网址带 `?dev` 时一开始就打开。
+    // 控制台：发布版默认不显示，入口是隐藏的（连点摊位前的小招牌 / 工位桌上的便利贴 5 下）；开发模式或网址带 `?dev` 时一开始就打开。
     const panelRoot = document.querySelector<HTMLElement>("#living-dev");
     if (panelRoot && !params.has("nodev")) {
       this.panel = new ControlPanel(panelRoot, {

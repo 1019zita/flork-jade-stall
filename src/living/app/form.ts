@@ -6,12 +6,12 @@ import type { ActorContext } from "../motion/action-library";
 import type { StagePainter } from "../render/stage-painter";
 import type { Stage } from "../scene/stage";
 
-/** 控制台里形态自己的那部分（摊位：营业流程、换料分支、配方）。 */
-export type FormPanel = Pick<PanelHooks, "business" | "onBranch" | "onRecipe">;
+/** 控制台里形态自己的那部分：营业页（摊位：营业流程、换料分支、配方；工位还没有）、闲置页的小动作、隐藏入口叫什么。 */
+export type FormPanel = Pick<PanelHooks, "business" | "idle" | "entry">;
 
 /**
  * 一个形态 = 场景 + 画法 + 本职工作 + 来访的戏（+ 控制台里它自己的部分）。
- * 应用外壳只通过这里和形态打交道：A 形态是赌石摊（stall-form.ts），以后的 B 形态（程序员工位）照这个接口再写一份。
+ * 应用外壳只通过这里和形态打交道：A 形态是赌石摊（stall-form.ts），B 形态是程序员工位（office-form.ts）。
  */
 export interface Form<S extends Stage = Stage> {
   /** 用于记住场景在屏幕上的位置等（localStorage 键的一部分）。 */

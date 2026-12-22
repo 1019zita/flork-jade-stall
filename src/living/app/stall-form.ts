@@ -1,9 +1,34 @@
-import { StallRoutine } from "../behavior/stall-routine";
+import { StallRoutine, type Performable } from "../behavior/stall-routine";
 import { buyerVisit } from "../cast/stall-visits";
 import { RECIPES, RESULT_IDS, type ResultId } from "../jade/catalog";
 import { StallPainter } from "../render/stall-painter";
 import { LAYOUT, StallScene } from "../scene/stall-scene";
 import type { Form } from "./form";
+
+/** 控制台闲置页：摊位上能直接叫它做的小动作。 */
+const STALL_IDLE: ReadonlyArray<{ title: string; actions: ReadonlyArray<readonly [Performable, string]> }> = [
+  {
+    title: "站着找乐子",
+    actions: [
+      ["whistle", "吹口哨"],
+      ["lookAround", "东张西望"],
+      ["stretch", "伸懒腰"],
+      ["wave", "挥手"],
+      ["stroll", "溜达"],
+      ["inspect", "打灯瞄一眼"],
+      ["magnifier", "放大镜瞧瞧"],
+    ],
+  },
+  {
+    title: "凳子上",
+    actions: [
+      ["sit", "坐凳子"],
+      ["swingLegs", "晃腿"],
+      ["waitCustomers", "等客"],
+      ["doze", "打瞌睡"],
+    ],
+  },
+];
 
 /**
  * A 形态：赌石摊。`?stone=<结果分支>` 让第一块料（以及之后进的料）固定走某个分支。
@@ -25,28 +50,32 @@ export function stallForm(seed: number, params: URLSearchParams): Form<StallScen
     routine: (ctx) => new StallRoutine(ctx),
     visits: () => [buyerVisit(stage)],
     panel: (brain) => ({
-      business: () => {
-        const stone = current();
-        return {
-          stone: stone ? stone.stone.result.id : null,
-          stage: stage.work.stage,
-          recipe: stage.work.recipe,
-          stageIndex: stage.work.stageIndex,
-          forced: stage.forced,
-          forcedRecipe: stage.forcedRecipe,
-        };
+      business: {
+        info: () => {
+          const stone = current();
+          return {
+            stone: stone ? stone.stone.result.id : null,
+            stage: stage.work.stage,
+            recipe: stage.work.recipe,
+            stageIndex: stage.work.stageIndex,
+            forced: stage.forced,
+            forcedRecipe: stage.forcedRecipe,
+          };
+        },
+        // 换一块料：之后进货固定成这个结果分支（null = 随机），Flork 立刻去换。
+        onBranch: (id) => {
+          stage.forced = id;
+          stage.forcedRecipe = null;
+          brain.perform("jadeRestock");
+        },
+        // 指定做成什么：桌上这块还没开始加工就按新的来，否则从下一块开始。
+        onRecipe: (id) => {
+          stage.forcedRecipe = id;
+          if (stage.work.stage === "cut" && stage.work.stageIndex === 0) stage.work.recipe = null;
+        },
       },
-      // 换一块料：之后进货固定成这个结果分支（null = 随机），Flork 立刻去换。
-      onBranch: (id) => {
-        stage.forced = id;
-        stage.forcedRecipe = null;
-        brain.perform("jadeRestock");
-      },
-      // 指定做成什么：桌上这块还没开始加工就按新的来，否则从下一块开始。
-      onRecipe: (id) => {
-        stage.forcedRecipe = id;
-        if (stage.work.stage === "cut" && stage.work.stageIndex === 0) stage.work.recipe = null;
-      },
+      idle: STALL_IDLE,
+      entry: "摊位前的小招牌",
     }),
     // 营业状态：这块料是什么、走到哪一步、按哪个配方做到第几道。
     status: () => {

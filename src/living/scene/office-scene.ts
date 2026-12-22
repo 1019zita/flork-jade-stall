@@ -1,0 +1,366 @@
+import { Dyn2 } from "../core/dynamics";
+import { approach, distanceToSegment, lerp, pointInPolygon, smoothstep, type Vec2 } from "../core/math";
+import type { JadeStone } from "../jade/material";
+import type { CharacterMotor, MotorEnvironment } from "../motion/motor";
+import type { SpriteStore } from "../render/images";
+import { GROUND_OFFSET, SIDES, type Side } from "../rig/flork-model";
+import {
+  CHAIR_HOME,
+  chairGeometry,
+  deskTopYAtFloor,
+  DESK,
+  OFFICE_CAMERA,
+  OFFICE_SET,
+  pj,
+  seatPoint,
+  type ChairPose,
+  type Solid,
+} from "./office-set";
+import type { Box, Prop } from "./props";
+import type { ActorHit, FrontBlock, ScreenBounds, SpinRecovery, Stage, StageFrame, StageHit, StageHome } from "./stage";
+
+/**
+ * 工位（B 形态）的场景：主角坐在桌子左侧的转椅上，面朝桌子和显示器。布景的几何见 ./office-set.ts。
+ *
+ * 地面分两排：
+ * - 家那一排：转椅所在的纵深（屏幕上一条水平线），主角在这里坐、站、走几步；
+ * - 前排：屏幕地面（任务栏上沿），在整套布景前面。
+ * 两排只在左边用一段坡连着：右边是桌子，桌角挡着，从桌子前面回家要先绕到左边再上坡（{@link homeRoute}）。
+ * 同一个 x 上两排都可能有人站（转椅前面的屏幕地面），所以地面不只看 x，还看主角在哪一排（{@link floorAt}）。
+ *
+ * 遮挡：主角是立在地上的一张“立牌”。站在家那一排时，桌面（连同桌上的东西）在他那个纵深上切成两半：
+ * 画在分界线（{@link splitY}）以下的部分比他近，挡住他的下半身；以上的部分比他远，被他挡住。
+ * 在前排或在桌子前面的半空时，整套布景都在他身后。
+ */
+
+/** 家那一排地面的屏幕 y：坐着时座面正下方的地面。 */
+const SEAT_3D = seatPoint(CHAIR_HOME);
+const HOME_FLOOR_Y = pj(SEAT_3D.x, 0, SEAT_3D.z).y;
+export const OFFICE_HOME_FLOOR_Y = HOME_FLOOR_Y;
+const SEAT_X = OFFICE_CAMERA.project(SEAT_3D).x;
+
+/** 桌子左前角的屏幕 x：在它右边落下来的人落在桌子前面（前排），不会落进桌子里。 */
+const DESK_CORNER_X = pj(0, 0, 0).x;
+
+/** 前排地面：桌子离镜头最近的那只脚往下一截，就是屏幕地面（任务栏上沿）。 */
+export const OFFICE_FRONT_FLOOR_Y = pj(DESK.w, 0, 0).y + 11.6;
+
+/** 家的范围：转椅两边。右端再往右站，身体前沿就碰到桌子侧边了。 */
+const HOME_MIN_X = 100;
+const HOME_MAX_X = SEAT_X + 1;
+/** 平时站的位置（转椅左边一点）：从这里走两步跳上椅子。 */
+const HOME_X = 120;
+/** 左边那段坡的宽度：从家那一排下到屏幕地面（坡度和摊位两头的坡差不多）。 */
+export const OFFICE_RAMP = 40;
+
+/** 站着时身体（不含腿）的高度。 */
+const BODY_HEIGHT = 76;
+
+/**
+ * 场景在屏幕上怎么摆：左边留出整段坡（从桌子前面绕回家要走到坡脚，坡脚必须在屏幕里），右边到桌子的右角；
+ * 屏幕太矮时按 190 个单位高缩小；控制台放在上方时，给站着的头顶再留出冒气泡的地方。
+ */
+const OFFICE_FRAME: StageFrame = {
+  x0: HOME_MIN_X - OFFICE_RAMP - 28,
+  x1: 280,
+  floor: OFFICE_FRONT_FLOOR_Y,
+  fitHeight: 190,
+  headroom: HOME_FLOOR_Y - GROUND_OFFSET - BODY_HEIGHT - 42,
+};
+
+const OFFICE_HOME: StageHome = { x: HOME_X, floorY: HOME_FLOOR_Y, facing: 1, minX: HOME_MIN_X, maxX: HOME_MAX_X };
+
+/** 来访的人的活动范围比屏幕宽出这么多：从屏幕外走进来、再走出去。 */
+const OFFSTAGE = 60;
+
+/** 命中测试用的形状：多边形，或带粗细的线段。 */
+type HitShape = { poly: readonly Vec2[] } | { a: Vec2; b: Vec2; r: number };
+
+function hitShape(shape: HitShape, p: Vec2, pad: number): boolean {
+  if ("poly" in shape) return pointInPolygon(p, shape.poly) || (pad > 0 && nearPolygon(p, shape.poly, pad));
+  return distanceToSegment(p, shape.a, shape.b) < shape.r + pad;
+}
+
+function nearPolygon(p: Vec2, poly: readonly Vec2[], pad: number): boolean {
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) if (distanceToSegment(p, poly[j], poly[i]) < pad) return true;
+  return false;
+}
+
+const solidShapes = (s: Solid): HitShape[] => s.faces.map((f) => ({ poly: f.points }));
+const ellipsePoly = (c: Vec2, rx: number, ry: number, n = 12): Vec2[] =>
+  Array.from({ length: n }, (_, i) => ({ x: c.x + Math.cos((i / n) * Math.PI * 2) * rx, y: c.y + Math.sin((i / n) * Math.PI * 2) * ry }));
+
+/** 桌子那一层（桌子、显示器和它的线、桌上的东西）的命中形状（静止时；晃动时整体平移）。 */
+function deskShapes(): HitShape[] {
+  const set = OFFICE_SET;
+  const shapes: HitShape[] = [];
+  for (const box of set.desk.boxes) shapes.push(...solidShapes(box));
+  for (const part of set.monitor.parts) shapes.push(...solidShapes(part));
+  for (const cable of set.monitor.cables) for (let i = 1; i < cable.length; i += 1) shapes.push({ a: cable[i - 1], b: cable[i], r: 1.2 });
+  shapes.push(...solidShapes(set.keyboard.body));
+  const mug = set.mug;
+  shapes.push({ poly: [{ x: mug.top.x - mug.r1, y: mug.top.y - mug.r1 * mug.flat }, { x: mug.top.x + mug.r1 + 3.6, y: mug.top.y - mug.r1 * mug.flat }, { x: mug.bottom.x + mug.r0 + 3.6, y: mug.bottom.y + mug.r0 * mug.flat }, { x: mug.bottom.x - mug.r0, y: mug.bottom.y + mug.r0 * mug.flat }] });
+  shapes.push({ poly: ellipsePoly(set.mouse.body, 3.8, 2.6) });
+  for (const note of set.notes) shapes.push({ poly: note.quad });
+  shapes.push({ a: set.pen.body.a, b: set.pen.body.b, r: 1.4 });
+  const g = set.glasses;
+  for (const lens of g.lenses) shapes.push({ poly: ellipsePoly(lens, g.rx + 0.6, g.ry + 0.8) });
+  return shapes;
+}
+
+/** 转椅的命中形状。 */
+function chairShapes(pose: ChairPose): HitShape[] {
+  const g = chairGeometry(pose);
+  const shapes: HitShape[] = [...solidShapes(g.backrest), ...solidShapes(g.seat)];
+  for (const leg of g.legs) shapes.push({ a: g.hub, b: leg, r: 1.6 });
+  for (const wheel of g.wheels) shapes.push({ a: wheel, b: wheel, r: 2.4 });
+  shapes.push({ a: g.lift.a, b: g.lift.b, r: 2.2 }, { a: g.bar.a, b: g.bar.b, r: 1.8 });
+  return shapes;
+}
+
+const DESK_SHAPES = deskShapes();
+
+export class OfficeScene implements Stage {
+  readonly frame = OFFICE_FRAME;
+  readonly home = OFFICE_HOME;
+  /** 伸到桌面上的手画在桌子那一层前面（以后敲键盘、拿杯子时用；现在手不上桌）。 */
+  readonly handOver: Record<Side, boolean> = { L: false, R: false };
+  screen: ScreenBounds | null = null;
+  spinRecovery: SpinRecovery | null = null;
+  sprites: SpriteStore | null = null;
+  /** 场景时钟（秒）：杯子冒的热气跟着它动。 */
+  time = 0;
+  /** 转椅（现在固定在家的位置；以后滑过去、转过去、后仰都改这里）。 */
+  readonly chair: ChairPose = { ...CHAIR_HOME };
+
+  /**
+   * 主角站在哪一排：0 家那一排，1 前排（屏幕地面、在布景前面）。落地时定下来；
+   * 在前排往左走到坡脚（两排在那里一样高）时渐变回 0，脚底不会跳。
+   */
+  private front = 0;
+  /** 主角在半空（被拎着、被扔出去、被震飞）。 */
+  private airborne = false;
+  /** 半空中脚底比家那一排的地面还低：他在那一排前面，只能落到前排。 */
+  private belowHome = false;
+  /** 主角的 x（画家和命中测试要知道他在哪一排、桌面分界线在哪）。 */
+  private hostX = HOME_X;
+  private readonly shakeOffset = new Dyn2({ f: 6.2, z: 0.3, r: 0 }, { x: 0, y: 0 });
+  /** 转椅的命中形状（姿态没变就不重算）。 */
+  private chairHits: { key: string; shapes: HitShape[] } | null = null;
+
+  attachSprites(store: SpriteStore): void {
+    this.sprites = store;
+  }
+
+  bounds(): ScreenBounds {
+    return this.screen ?? { left: OFFICE_FRAME.x0, right: OFFICE_FRAME.x1, top: 0, floor: OFFICE_FRAME.floor };
+  }
+
+  /** 屏幕地面（前排）。 */
+  private get screenFloor(): number {
+    return this.screen?.floor ?? OFFICE_FRAME.floor;
+  }
+
+  /** 家那一排的地面：转椅那一排，左边一段坡下到屏幕地面；右边是桌子底下（只在走过头时用到）。 */
+  private homeFloor(x: number): number {
+    const outside = Math.max(0, HOME_MIN_X - x);
+    return lerp(HOME_FLOOR_Y, this.screenFloor, smoothstep(0, OFFICE_RAMP, outside));
+  }
+
+  /** 半空中会落在前排吗：在桌子前面（桌角右边），或者脚底已经比家那一排低了。 */
+  private landsInFront(x: number): boolean {
+    return x > DESK_CORNER_X || this.belowHome;
+  }
+
+  floorAt(x: number): number {
+    const front = this.screenFloor;
+    const base = this.airborne ? (this.landsInFront(x) ? front : this.homeFloor(x)) : lerp(this.homeFloor(x), front, this.front);
+    return this.spinRecovery ? lerp(front, base, this.spinRecovery.back ?? 0) : base;
+  }
+
+  /** 在家：家那一排、转椅两边（被扔到前排的转椅前面不算）。 */
+  atHome(x: number): boolean {
+    return this.front < 0.5 && x >= HOME_MIN_X - 1 && x <= HOME_MAX_X + 1;
+  }
+
+  /** 在前排就先往左走到坡脚，再上坡回家；在家那一排的两头就直接走回来。 */
+  homeRoute(x: number): readonly number[] {
+    if (this.front >= 0.5) return [HOME_MIN_X - OFFICE_RAMP - 4, HOME_X];
+    return [x < HOME_MIN_X ? HOME_X : HOME_MAX_X - 4];
+  }
+
+  /** 坐下时身体底边中点（座面上）。 */
+  seat(): Vec2 {
+    return OFFICE_CAMERA.project(seatPoint(this.chair));
+  }
+
+  /**
+   * 桌子挡住的前排：落在桌子前面（以及转椅前面的屏幕地面上）回不了家，要先走到左边的坡脚。
+   * `mid` 放在最右边：不管在哪儿都从左边绕。
+   */
+  get frontBlock(): FrontBlock {
+    const right = (this.screen?.right ?? OFFICE_FRAME.x1) + OFFSTAGE;
+    return { left: HOME_MIN_X - OFFICE_RAMP, right, mid: right };
+  }
+
+  environment(): MotorEnvironment {
+    const scene = this;
+    return {
+      floorY: HOME_FLOOR_Y,
+      get minX() {
+        return scene.screen ? scene.screen.left + 16 : OFFICE_FRAME.x0;
+      },
+      get maxX() {
+        return scene.screen ? scene.screen.right - 16 : OFFICE_FRAME.x1;
+      },
+      get edges() {
+        const s = scene.screen;
+        return s ? { left: s.left, right: s.right, top: s.top } : undefined;
+      },
+      get maxThrow() {
+        return scene.screen ? 980 : undefined;
+      },
+      floorAt: (x) => scene.floorAt(x),
+    };
+  }
+
+  /** 来访的人走在屏幕地面上，从屏幕外进出。 */
+  visitorEnvironment(): MotorEnvironment {
+    const scene = this;
+    return {
+      floorY: OFFICE_FRONT_FLOOR_Y,
+      get minX() {
+        return scene.bounds().left - OFFSTAGE;
+      },
+      get maxX() {
+        return scene.bounds().right + OFFSTAGE;
+      },
+    };
+  }
+
+  /** 工位上还没有能拿起来的道具（杯子、眼镜以后会变成道具）。 */
+  allProps(): Prop[] {
+    return [];
+  }
+
+  resetAfterAction(): void {}
+
+  carriedOff(prop: Prop): void {
+    prop.detach();
+  }
+
+  bubbleObstacle(): Box | undefined {
+    return undefined;
+  }
+
+  boulderSource(): JadeStone | undefined {
+    return undefined;
+  }
+
+  // ------------------------------------------------------------------
+  // 晃动
+  // ------------------------------------------------------------------
+
+  /** 桌子那一层（桌子和桌上的东西）晃动的位移：往上弹，不往地下钻。 */
+  get shake(): Vec2 {
+    const { x, y } = this.shakeOffset.value;
+    return { x, y: -Math.abs(y) };
+  }
+
+  get isShaking(): boolean {
+    const p = this.shakeOffset.value;
+    const v = this.shakeOffset.velocity;
+    return Math.hypot(p.x, p.y) > 0.02 || Math.hypot(v.x, v.y) > 0.1;
+  }
+
+  /** 有东西砸在 x 处：桌子朝远离落点的方向一跳（桌子沉，比摊位的桌子跳得矮）。 */
+  jolt(x: number, strength = 1): void {
+    const sign = x < (OFFICE_SET.desk.top[0].x + OFFICE_SET.desk.top[2].x) / 2 ? 1 : -1;
+    this.shakeOffset.kick({ x: sign * 150 * strength, y: -170 * strength });
+  }
+
+  // ------------------------------------------------------------------
+  // 每一步
+  // ------------------------------------------------------------------
+
+  update(dt: number, motor: CharacterMotor): void {
+    this.time += dt;
+    this.shakeOffset.step(dt, { x: 0, y: 0 });
+    if (!this.isShaking) this.shakeOffset.reset({ x: 0, y: 0 });
+
+    // 落地时定下站在哪一排（用的是落地那一步的地面，和运动层看到的一致）。
+    const airborne = motor.mode !== "ground";
+    if (this.airborne && !airborne) this.front = this.spinRecovery || this.landsInFront(motor.root.x) ? 1 : 0;
+    this.airborne = airborne;
+    this.hostX = motor.root.x;
+    if (airborne) {
+      const feet = motor.root.y + GROUND_OFFSET * motor.scale * Math.cos(motor.rot);
+      this.belowHome = feet > this.homeFloor(motor.root.x) + 0.5;
+    } else {
+      this.belowHome = false;
+      // 在前排走到坡脚：两排在这里一样高，换回家那一排（剩下不到一个单位的高差在 0.25 秒里抹平）。
+      if (this.front > 0 && motor.root.x <= HOME_MIN_X - OFFICE_RAMP * 0.9) this.front = approach(this.front, 0, dt / 0.25);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 遮挡与命中
+  // ------------------------------------------------------------------
+
+  /** 主角整个人在布景前面：在前排、在桌子前面的半空，或者被震飞了。 */
+  get hostInFront(): boolean {
+    if (this.spinRecovery) return true;
+    if (this.airborne) return this.landsInFront(this.hostX);
+    return this.front >= 0.5;
+  }
+
+  /**
+   * 主角那个纵深上的桌面分界线（屏幕 y）：桌子那一层画在这条线以下的部分在他前面（挡住他的下半身），以上的在他后面。
+   * 桌子晃的时候跟着桌子走。
+   */
+  splitY(): number {
+    return deskTopYAtFloor(this.homeFloor(this.hostX)) + this.shake.y;
+  }
+
+  /** 点中了桌子那一层（桌子、显示器、桌上的东西）。 */
+  hitDesk(p: Vec2, pad: number): boolean {
+    const s = this.shake;
+    const q = { x: p.x - s.x, y: p.y - s.y };
+    return DESK_SHAPES.some((shape) => hitShape(shape, q, pad));
+  }
+
+  hitChair(p: Vec2, pad: number): boolean {
+    const c = this.chair;
+    const key = `${c.x},${c.z},${c.psi},${c.recline}`;
+    if (this.chairHits?.key !== key) this.chairHits = { key, shapes: chairShapes(c) };
+    return this.chairHits.shapes.some((shape) => hitShape(shape, p, pad));
+  }
+
+  /** 控制台的隐藏入口：桌上的便利贴。 */
+  hitPanelEntry(p: Vec2): boolean {
+    const s = this.shake;
+    const q = { x: p.x - s.x, y: p.y - s.y };
+    return OFFICE_SET.notes.some((note) => pointInPolygon(q, note.quad));
+  }
+
+  /**
+   * 按画的顺序从前往后：伸到桌面上的手；主角在布景前面时先是他、再是布景；
+   * 否则分界线以上先是他（他挡住桌子后半），以下先是桌子（桌子挡住他的下半身）；最后是他身后的转椅。
+   * 点中布景（桌子、转椅、桌上的东西）可以按住左右拖动整个工位。
+   */
+  pick(p: Vec2, pad: number, actor: ActorHit): StageHit {
+    if (this.spinRecovery && actor.body(p, pad)) return "actor";
+    for (const side of SIDES) {
+      if (this.handOver[side] && actor.arm(side, p, pad)) return "actor";
+    }
+    if (this.hostInFront) {
+      if (actor.body(p, pad)) return "actor";
+      return this.hitDesk(p, pad) || this.hitChair(p, pad) ? "stage" : "none";
+    }
+    if (p.y < this.splitY() && actor.body(p, pad)) return "actor";
+    if (this.hitDesk(p, pad)) return "stage";
+    if (actor.body(p, pad)) return "actor";
+    if (this.hitChair(p, pad)) return "stage";
+    return "none";
+  }
+}
