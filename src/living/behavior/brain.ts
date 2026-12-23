@@ -2,7 +2,7 @@ import { clamp, distance, type Vec2 } from "../core/math";
 import * as lib from "../motion/action-library";
 import type { ActorContext } from "../motion/action-library";
 import type { ActionRunner, Script } from "../motion/actions";
-import { recoverFromSpin } from "../motion/spin-recovery";
+import type { Antics, AnticsHost } from "./antics";
 import type { IdleOption, Routine } from "./routine";
 
 /** 大脑每步收到的感知。全部是世界坐标。 */
@@ -26,8 +26,9 @@ const PRIORITY = { idle: 0, social: 2, cue: 3, poke: 5, landing: 6, manual: 9 } 
  * 逐帧方案的状态机是“状态 → 固定动画”；这里是“动机 → 目标”，动作本身由运动层连续求解，
  * 所以任何时刻都可以被新的刺激打断并平滑过渡，不需要为每对状态画过渡帧。
  *
- * 大脑和形态无关：被摸、被戳、被拎起来甩、落地、走回家、打招呼都在这里；
- * 本职工作（摊位上的营业循环）和空闲小动作由形态的 {@link Routine} 提供。
+ * 大脑和形态无关：被摸、被戳、被拎起来、落地、走回家、打招呼都在这里；
+ * 本职工作（摊位上的营业循环）和空闲小动作由形态的 {@link Routine} 提供，
+ * 甩的时候甩出什么、甩久了的彩蛋由形态的 {@link Antics} 提供。
  */
 export class Brain {
   autonomy = true;
@@ -51,18 +52,20 @@ export class Brain {
    * 歇多久由本职工作决定：刚开张、干完一道活之后。
    */
   private restUntil: number;
+  /** 甩的花样（形态的）：甩出什么、甩久了的彩蛋、彩蛋之后怎么落地。 */
+  private readonly antics: Antics;
 
+  /** `antics`：用大脑借给它的几样东西（{@link AnticsHost}）搭出这个形态的甩法。 */
   constructor(
     private readonly ctx: ActorContext,
     private readonly routine: Routine,
+    antics: (host: AnticsHost) => Antics,
   ) {
     this.restUntil = routine.openingRest();
-    this.ctx.effects.onBoulderImpact = (contact, inwardAngle) => this.handleBoulderImpact(contact, inwardAngle);
-    this.ctx.effects.onBoulderLand = (x, speed) => ctx.stage.jolt(x, clamp(0.85 + speed / 1600, 0.9, 1.2));
-    // 脚刚着地就被重新抓住时，协程还没迈出第一步，finally 尚未生效。
-    this.runner.onFinish = (name) => {
-      if (name === "spinRecovery") ctx.stage.spinRecovery = null;
-    };
+    this.antics = antics({
+      play: (name, script) => this.play(name, script, PRIORITY.landing),
+      forceRelease: () => this.onForceRelease?.(),
+    });
   }
 
   /** 主角的动作播放器（就是他 Actor 上的那个）。 */
@@ -219,31 +222,10 @@ export class Brain {
     speech.say({ text: "♪" }, 1.1);
   }
 
-  private handleBoulderImpact(contact: Vec2, inwardAngle: number): void {
-    const { motor, stage } = this.ctx;
-    const nx = Math.cos(inwardAngle);
-    const dirX = Math.abs(nx) > 0.5 ? Math.sign(nx) : motor.root.x >= contact.x ? 1 : -1;
-    // 撞侧墙只轻晃一下，落地的主冲击由 onBoulderLand 单独处理。
-    if (Math.abs(nx) > 0.5) stage.jolt(contact.x, 0.32);
-    // 新的抓取已清掉这次蓄力，旧巨石不能震脱新一次拖拽。
-    if (!this.ctx.effects.boulderLaunched) return;
-    this.onForceRelease?.();
-    if (motor.mode === "held" || motor.mode === "air" || distance(motor.root, contact) < 120) {
-      stage.spinRecovery = { phase: "air", age: 0 };
-      motor.knockLoose({ x: dirX * 220, y: -350 }, -dirX * 6.5);
-      motor.setExpression("shocked");
-    }
-  }
-
+  /** 被拎着：甩的花样先来（甩出东西、彩蛋接管），没接管就按拎了多久、甩得多快换表情。 */
   private updateHeld(dt: number): void {
-    const { motor, effects, stage } = this.ctx;
-    effects.updateWildSpin(dt, motor, stage.bounds(), stage.boulderSource());
-    const spinning = effects.wildSpinTime > 0.3;
-    if (spinning) {
-      motor.setExpression("dizzy");
-      if (effects.wildSpinTime > 6) motor.kick("squash", Math.sin(this.time * 40) * 0.28);
-      return;
-    }
+    const { motor } = this.ctx;
+    if (this.antics.held(dt)) return;
     const held = motor.heldSeconds;
     if (held < 0.55) {
       motor.setExpression("shocked");
@@ -252,7 +234,6 @@ export class Brain {
     } else {
       motor.setExpression("worried");
     }
-    if (!effects.boulderLaunched) effects.emitSwingPebbles(dt, motor, stage.boulderSource()?.skin);
   }
 
   // ------------------------------------------------------------------
@@ -270,11 +251,10 @@ export class Brain {
   grabbed(at: Vec2): void {
     this.sinceInteraction = 0;
     this.runner.cancel();
-    this.ctx.stage.spinRecovery = null;
+    this.antics.grabbed();
     if (this.petting) this.stopPetting();
     this.rub = 0;
     this.ctx.speech.hush();
-    this.ctx.effects.resetSwing();
     this.ctx.motor.grab(at);
     this.ctx.motor.setExpression("shocked");
   }
@@ -285,24 +265,18 @@ export class Brain {
   }
 
   landed(impact: number): void {
-    const recovery = this.ctx.stage.spinRecovery;
-    if (recovery) {
-      if (recovery.phase === "air") {
-        recovery.phase = "dizzy";
-        if (!this.play("spinRecovery", recoverFromSpin(this.ctx, recovery), PRIORITY.landing)) this.ctx.stage.spinRecovery = null;
-      }
-      return;
-    }
+    // 彩蛋的落地（摊位：震飞之后晕、吐、擦嘴；工位：跳下来回正）由花样自己演。
+    if (this.antics.landed(impact)) return;
     this.play("landed", lib.landed(this.ctx, impact), PRIORITY.landing);
   }
 
   /**
-   * 叫得动他：在家、站在地上、没被摸、没在震飞恢复，手上没有比打招呼更要紧的事。
+   * 叫得动他：在家、站在地上、没被摸、没在演彩蛋，手上没有比打招呼更要紧的事。
    * 来访的戏（cast/director.ts）只在这时候请他上场。
    */
   get available(): boolean {
     const { motor, stage } = this.ctx;
-    if (motor.mode !== "ground" || this.petting || stage.spinRecovery || !stage.atHome(motor.root.x)) return false;
+    if (motor.mode !== "ground" || this.petting || this.antics.busy || stage.spinRecovery || !stage.atHome(motor.root.x)) return false;
     return (this.runner.current?.priority ?? PRIORITY.idle) <= PRIORITY.social;
   }
 

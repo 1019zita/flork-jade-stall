@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Brain, type Senses } from "../../src/living/behavior/brain";
 import { StallRoutine } from "../../src/living/behavior/stall-routine";
+import { StallAntics } from "../../src/living/behavior/stall-antics";
 import { Actor } from "../../src/living/cast/actor";
 import { Director } from "../../src/living/cast/director";
 import { buyerVisit } from "../../src/living/cast/stall-visits";
@@ -39,7 +40,7 @@ function makeWorld(seed = 5, screen = SCREEN) {
   const rng = new Rng(seed);
   const effects = new Effects(rng);
   const ctx: StallContext = actorContext(new Actor("host", motor), scene, effects, rng);
-  const brain = new Brain(ctx, new StallRoutine(ctx));
+  const brain = new Brain(ctx, new StallRoutine(ctx), (host) => new StallAntics(ctx, host));
   const director = new Director(ctx, brain, [buyerVisit(scene)], seed * 7919 + 13);
   motor.events.landed = (impact) => brain.landed(impact);
   let senses: Senses = QUIET;
@@ -68,7 +69,7 @@ function makeWorld(seed = 5, screen = SCREEN) {
     scene.screen = { ...s, left: s.left - dWorld, right: s.right - dWorld };
     effects.shiftX(-dWorld);
     director.shiftX(-dWorld);
-    if (scene.spinRecovery || !scene.atHome(motor.root.x) || motor.mode !== "ground") motor.shiftX(-dWorld);
+    if (!scene.carriesHost(motor)) motor.shiftX(-dWorld);
   };
   return {
     scene,

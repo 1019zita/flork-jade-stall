@@ -142,6 +142,14 @@ const GROUND_FRICTION = 260;
 const MAX_THROW = 460;
 /** 身体质心（局部）。 */
 const COM_LOCAL: Vec2 = { x: 2, y: -36 };
+/** 吊在自己手上时腰上那股劲（把身子往竖直拉的角刚度）和额外的摆动阻尼：身子只斜十来度，晃两下就停。 */
+const HANG_STIFFNESS = 45;
+const HANG_DAMPING = 6;
+/** 吊着的那只手往外上方举的角度（离水平）和伸出去的长短（臂长的几成）。 */
+const HANG_ANGLE = (52 * Math.PI) / 180;
+const HANG_REACH = 0.88;
+/** 悬空时脚直直垂在胯下，离胯这么多条腿长。 */
+const DANGLE_REACH = 0.96;
 
 export class CharacterMotor {
   readonly pose: Pose;
@@ -204,6 +212,11 @@ export class CharacterMotor {
   private pivotTarget: Vec2 = { x: 0, y: 0 };
   private heldClock = 0;
   private floorPinGrace = 0;
+  /**
+   * 吊在自己的一只手上（彩蛋：他攥住了拖着他的光标）：抓点在世界里不动，在身体上从原来被抓的地方挪到这只手举直的位置；
+   * 身体半挺着、摆动很快停下（不再全凭重力挂成一条斜线）。
+   */
+  private hang: { side: Side; from: Vec2; to: Vec2; t: number; duration: number } | null = null;
 
   constructor(
     readonly env: MotorEnvironment,
@@ -499,6 +512,7 @@ export class CharacterMotor {
     this.pivotAcc = { x: 0, y: 0 };
     this.heldClock = 0;
     this.floorPinGrace = 0;
+    this.hang = null;
     this.ch.squash.kick(-2.4);
     for (const side of SIDES) this.feet[side].air.reset(this.geometry.legs[side].end);
   }
@@ -508,10 +522,82 @@ export class CharacterMotor {
     this.pivotTarget = { ...at };
   }
 
+  /** 被拎着时攥住的那个点（世界坐标）；不在被拎着时没有意义。 */
+  get grip(): Vec2 {
+    return { ...this.pivot };
+  }
+
+  /** 抓点要去的地方：拖拽时就是光标（{@link grip} 平滑地跟在后面，甩得快时差好几个单位）。 */
+  get gripTarget(): Vec2 {
+    return { ...this.pivotTarget };
+  }
+
+  /**
+   * 这只手往外上方举起时手的位置（身体局部，已按面朝镜像）：吊在这只手上时，抓点就在这里。
+   * 不是笔直往上举：前面那只手的肩膀就在吻部底下，笔直举起来手臂会横穿过脸。
+   */
+  hangPoint(side: Side): Vec2 {
+    const arm = ARMS[side];
+    const out = side === "R" ? 1 : -1;
+    const reach = arm.length * HANG_REACH;
+    const x = arm.shoulder.x + out * Math.cos(HANG_ANGLE) * reach;
+    const y = arm.shoulder.y - Math.sin(HANG_ANGLE) * reach;
+    return { x: x * this.mirror * this.scale, y: y * this.scale };
+  }
+
+  /**
+   * 吊在这只手上、身子斜到静止角度时，最低那只脚比抓点低多少（世界单位）。手不在质心正上方，
+   * 重力把身子往一边拽斜（腰上那股劲只拉回一部分），斜过去以后脚比竖直吊着时低好几个单位：
+   * 想让他吊着时脚离地，得按这个量留空。
+   */
+  hangDrop(side: Side): number {
+    const hand = this.hangPoint(side);
+    const arm = sub(this.comLocal(), hand);
+    // 静止角：重力力矩与腰上的劲相抵（与 stepHeld 里的单摆同一个式子），不动点迭代几步就收敛。
+    let tilt = 0;
+    for (let i = 0; i < 8; i += 1) {
+      const r = rotate(arm, tilt);
+      tilt = (r.x * GRAVITY) / (r.x * r.x + r.y * r.y + 40) / HANG_STIFFNESS;
+    }
+    // 抓点放在原点：根点 = −旋转后的手。
+    const root = rotate({ x: -hand.x, y: -hand.y }, tilt);
+    return Math.max(...SIDES.map((s) => this.dangleFoot(s, root, tilt).y));
+  }
+
+  /** 悬空时这只脚垂在哪儿（{@link stepFeet} 让脚往这儿荡）：根点在 `root`、身子斜 `rot` 时，从胯直直往下 {@link DANGLE_REACH} 条腿长。 */
+  private dangleFoot(side: Side, root: Vec2, rot: number): Vec2 {
+    const leg = LEGS[side];
+    const hip = add(root, rotate({ x: leg.hip.x * this.mirror * this.scale, y: leg.hip.y * this.scale }, rot));
+    return { x: hip.x, y: hip.y + leg.length * this.scale * DANGLE_REACH };
+  }
+
+  /**
+   * 改成吊在自己的一只手上（只在被拎着时）：抓点的世界位置不动，在 `duration` 秒里从身体上原来被抓的地方
+   * 挪到这只手举直的位置（{@link hangPoint}）——看起来就是他伸手攥住了抓着他的东西，身子往下一沉。
+   * 手要自己伸到 {@link grip} 上（动作脚本给手下目标）。
+   */
+  hangBy(side: Side, duration = 0.3): void {
+    if (this.mode !== "held") return;
+    this.hang = { side, from: { ...this.grabLocal }, to: this.hangPoint(side), t: 0, duration: Math.max(1e-3, duration) };
+  }
+
+  /** 吊着的时候自己松手跳下来：以 `vel` 离开抓点（转动收一收，不会翻着跟头落地）。 */
+  letGo(vel: Vec2): void {
+    if (this.mode !== "held") return;
+    this.hang = null;
+    this.floorPinGrace = 0;
+    this.mode = "air";
+    this.vel = { ...vel };
+    // 吊着之前可能被甩着转了好几圈：整圈不能变成空中回正弹簧的势能。
+    this.rot = wrapAngle(this.rot);
+    this.rotVel = clamp(this.rotVel, -2.5, 2.5);
+  }
+
   /** 松手：以抓点速度抛出。 */
   release(): void {
     if (this.mode !== "held") return;
     this.floorPinGrace = 0;
+    this.hang = null;
     this.mode = "air";
     const v = this.pivotVel;
     // 抓点速度 + 绕抓点转动带来的质心切向速度，再整体限速。
@@ -528,6 +614,7 @@ export class CharacterMotor {
   /** 被巨石冲击波震飞：立刻脱离抓取或地面状态并按给定速度飞起。 */
   knockLoose(vel: Vec2, rotVel: number): void {
     this.mode = "air";
+    this.hang = null;
     this.walkTarget = null;
     this.pendingWalk = null;
     this.seat = null;
@@ -807,12 +894,21 @@ export class CharacterMotor {
     this.pivotVel = vel;
     this.pivot = next;
 
+    // 吊到自己手上：抓点在身体上挪向那只手（世界位置不动，身体跟着挪）。
+    const hang = this.hang;
+    if (hang) {
+      hang.t = Math.min(1, hang.t + dt / hang.duration);
+      this.grabLocal = mix(hang.from, hang.to, smoothstep(0, 1, hang.t));
+    }
+
     // 刚体单摆：重力 + 抓点加速度产生的惯性力矩 + 阻尼。
     const arm = rotate(sub(this.comLocal(), this.grabLocal), this.rot);
     const len2 = arm.x * arm.x + arm.y * arm.y + 40;
     const gravity = cross(arm, { x: 0, y: GRAVITY }) / len2;
     const inertia = cross(arm, { x: -this.pivotAcc.x, y: -this.pivotAcc.y }) / len2;
-    const alpha = gravity + inertia - this.rotVel * 2.2;
+    let alpha = gravity + inertia - this.rotVel * 2.2;
+    // 自己吊着：腰上使着劲，身子半挺着（单手吊着只斜十来度），晃两下就停。
+    if (hang) alpha += -wrapAngle(this.rot) * HANG_STIFFNESS - this.rotVel * HANG_DAMPING;
     this.rotVel += alpha * dt;
     this.rot += this.rotVel * dt;
     this.root = sub(this.pivot, rotate(this.grabLocal, this.rot));
@@ -946,8 +1042,10 @@ export class CharacterMotor {
       this.hands[side].step(dt, track);
       const shoulder = this.geometry.shoulders[side];
       // 软管偏好“肘部朝下、略向身体”：与母版静止姿态一致，举手时肘部自然垂向外下方。
+      // 吊在这只手上时反过来，肘部往外撑：手臂先往外、再折上去攥住抓点；不然（尤其甩过几圈、
+      // 弯曲侧被滞回卡在另一边时）手臂会从吻部前面绕上去。
       const inward = (side === "L" ? 1 : -1) * mirror;
-      const preferred = rotate({ x: inward * 0.5, y: 1 }, this.rot);
+      const preferred = this.hang?.side === side ? rotate({ x: -inward, y: 0.25 }, this.rot) : rotate({ x: inward * 0.5, y: 1 }, this.rot);
       this.pose.armBend[side] = chooseBend(this.pose.armBend[side], shoulder, this.hands[side].value, preferred);
     }
   }
@@ -1015,7 +1113,7 @@ export class CharacterMotor {
           target.y = Math.min(target.y, ground);
         } else {
           const swing = noise1(this.time * 2.3 + (side === "L" ? 0 : 5), 31) * 4;
-          target = { x: hip.x + LEGS[side].restFoot.x * 0.25 * mirror + swing, y: hip.y + LEGS[side].length * this.scale * 0.96 };
+          target = { x: hip.x + LEGS[side].restFoot.x * 0.25 * mirror + swing, y: hip.y + LEGS[side].length * this.scale * DANGLE_REACH };
         }
         const placed = foot.air.step(dt, target);
         // 弹簧过冲也不能把脚踩进地里。

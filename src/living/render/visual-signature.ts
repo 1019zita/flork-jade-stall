@@ -3,6 +3,7 @@ import type { Vec2 } from "../core/math";
 import { JadePiece } from "../jade/piece";
 import { MARK_IDS, type MarkId } from "../motion/expressions";
 import { SIDES } from "../rig/flork-model";
+import { LITTER_FADE } from "../scene/effects";
 import type { Prop } from "../scene/props";
 import type { Stage } from "../scene/stage";
 import type { Frame, View } from "./compositor";
@@ -115,6 +116,15 @@ export class VisualSampler<S extends Stage = Stage> {
     this.keyParts.push(`p:${effects.particles.length}`);
     if (effects.pebbles.length > 0 && this.urgent === null) this.urgent = "pebbles";
     this.keyParts.push(`pb:${effects.pebbles.length}`);
+    // 甩出来的小东西：飞着的时候逐帧；落地躺平以后按位置、转角、压扁和淡出比较（躺着不动就不用重画）。
+    for (const p of effects.litter) {
+      if (!p.resting && this.urgent === null) this.urgent = "litter";
+      this.point(p.pos);
+      this.push(p.angle * Math.max(p.spec.w, p.spec.h) * 0.5 * this.k);
+      this.push(p.flat * AMOUNT_PX);
+      this.push(Math.max(0, Math.min(1, (p.life - p.age) / LITTER_FADE)) * AMOUNT_PX);
+    }
+    this.keyParts.push(`lt:${effects.litter.length}`);
 
     this.key = this.keyParts.join("|");
     this.frame = null;

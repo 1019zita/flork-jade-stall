@@ -6,6 +6,7 @@
 | `swivel_chair.png` | 转椅 | chair |
 | `monitor_back.png` | 显示器（背面） | monitor |
 | `keyboard.png`、`mouse.png`、`glasses_folded.png`、`mug_coffee.png`、`sticky_note_pad.png` | 桌上的小东西 | small（一张图画五样，再切开） |
+| `supply_*.png`、`cursor_arrow.png` | 甩他时掉出来的文具（签字笔、圆珠笔、铅笔、三色便利贴、两种废纸团、订书机、曲别针、长尾夹），彩蛋里他攥住的那支光标 | supplies（一张图画十二样，再切开） |
 
 ## 做法
 
@@ -89,4 +90,43 @@ Subjects, as laid out in Image 1 (top row left to right, then the middle row, th
 5. a small square stack of yellow sticky notes (a pad, seen from the side so the paper sheet edges show) with a black pen with a red cap lying on top of it.
 Composition/framing: keep the five objects separate with wide transparent gaps around each; every object fully visible; no overlap; no printed grid, cells, numbers, labels or captions.
 Avoid: ..., brand marks, merging objects together.
+```
+
+### supplies
+
+文具不贴在布景上，是飞出去、翻滚、飘落的小精灵，所以做法和前面不一样：
+
+- **结构参考**是一张代码画的排版图：十二个格子，每格一个平涂的占位形状，定下朝向、比例、彼此的大小和位置。笔一律横放、笔尖朝左，便利贴正面朝前、右下角卷起，光标箭头尖朝左上。
+- **出图**一次（共用框架换成下面这段），画风参考和前面相同。
+- **切图**：按连通块切开，每块归到离它最近的格子，裁掉透明边，按每个世界单位 10 像素重采样。
+- **尺寸**：游戏里画多大写在 `src/living/scene/office-supplies.ts`（`OFFICE_SUPPLIES`）。比切图时定的尺寸放大约 1.3 倍，桌宠的大小下才看得清。每样还带一种落法（笔、块、球、纸片、夹子）和出现的权重。
+- **光标**：箭头尖（真光标的热点）和他攥住的箭尾柄都在贴图像素上量好，写进 `OFFICE_CURSOR`。
+
+```text
+Use the built-in image_gen tool exactly once to create ONE image. Do not run shell commands, scripts or any other tool, and do not try to save, copy or open files: just generate the image, then reply with the single word "done".
+
+Use case: style-transfer
+Asset type: transparent PNG sprite sheet of twelve small office supplies for a small hand-drawn desktop-pet game; it will be cut into twelve separate sprites that fly, tumble and flutter through the air
+Input images:
+- Image 1: STRUCTURE reference sheet: flat vector placeholder sketches of the twelve objects with their orientation, proportions, relative sizes and positions to keep. The flat shapes are only placeholders for the layout: draw real objects, not flat icons.
+- Images 2, 3, 4 and 5: STYLE references only (black crayon outline, soft watercolor fill, short white highlight strokes). Do not copy their objects.
+Primary request: redraw every object in Image 1 in the style of Images 2-5, keeping each object's position, size and orientation on the sheet.
+Subjects, as laid out in Image 1 (top row left to right, then the middle row, then the bottom row):
+1. a black gel signing pen lying horizontally, writing tip pointing left, a black cap with a small silver pocket clip on the right.
+2. a blue ballpoint pen lying horizontally, writing tip pointing left, a darker blue cap with a silver clip on the right.
+3. a short yellow wooden pencil lying horizontally, sharpened point on the left, a silver band and a pink eraser on the right.
+4. a single square yellow sticky note seen straight from the front, its bottom-right corner slightly curled up; blank, or at most two short wavy pencil scribble lines that are NOT letters.
+5. a single square pink sticky note seen straight from the front, bottom-right corner slightly curled; blank.
+6. a single square light-blue sticky note seen straight from the front, bottom-right corner slightly curled; blank.
+7. a crumpled ball of white printer paper with creases and folds.
+8. a second crumpled paper ball made of pale lined notebook paper (faint blue lines on it), creased.
+9. a black office stapler seen from the side, closed, lying on its long grey metal base, the hinge on the right.
+10. a single silver wire paper clip lying flat, seen from the front (the classic nested double-loop paper clip shape).
+11. a black binder clip seen from the front, with its two silver wire handles folded up.
+12. a classic computer mouse-pointer arrow: white with a black outline, tip at the top-left, drawn as a cute cartoon object in the same crayon style.
+Viewpoint: copy Image 1: orthographic, straight-on views, no perspective convergence.
+Composition/framing: keep the twelve objects separate with wide transparent gaps around each; every object fully visible; no overlap; no printed grid, cells, numbers, labels or captions.
+Style/medium: the same hand as the style references: thick, uneven black crayon outline with a slightly grainy texture; flat soft watercolor fills with a little paper texture and a few slightly darker watercolor blotches; one or two short white highlight strokes; muted, slightly desaturated colors. Clean, simple, cute cartoon props without fine detail.
+Background: a real transparent background (alpha channel). Nothing behind or under the objects: no shadow, no floor line, no backdrop, no paper texture outside the objects.
+Avoid: text, letters, logos, brand marks, extra objects, drop shadows, perspective distortion, glass or screen-like glare, merging objects together.
 ```

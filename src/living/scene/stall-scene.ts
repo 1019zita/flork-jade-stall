@@ -410,6 +410,11 @@ export class StallScene implements Stage {
     return x >= LAYOUT.minX - 1 && x <= LAYOUT.maxX + 1;
   }
 
+  /** 拖摊位时，站在桌子后面的他跟着摊位走；被扔到屏幕别处、在半空、被震飞了就留在屏幕原地。 */
+  carriesHost(motor: CharacterMotor): boolean {
+    return !this.spinRecovery && motor.mode === "ground" && this.atHome(motor.root.x);
+  }
+
   /** 摊位两头都有坡：从近的那头沿坡走进桌子后面。 */
   homeRoute(x: number): readonly number[] {
     return [x < LAYOUT.minX ? LAYOUT.minX + 14 : LAYOUT.maxX - 14];

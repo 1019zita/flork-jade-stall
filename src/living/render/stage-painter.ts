@@ -35,8 +35,10 @@ export interface PaintKit {
   /**
    * 一个角色：腿、身后的手臂、身体、身前的手臂。`arm` 画一只手臂连同手里的东西；`skip` 为真的手臂这里不画，
    * 由场景放到别的层里（伸到桌面上的手）。彩蛋恢复时主角要压在一切之上，合成器会把他这一遍挪到最后画。
+   * `backing` 是腿后面垫着家具的范围：腿的纸色衬边（让腿线和家具的轮廓分得开）只画在这里面，
+   * 画到影子上会露出一圈白边；不给就不限（影子不在腿底下的场景）。
    */
-  actor(actor: Actor, arm: (side: Side) => void, skip: (side: Side) => boolean): void;
+  actor(actor: Actor, arm: (side: Side) => void, skip: (side: Side) => boolean, backing?: Box): void;
 }
 
 /** 画面签名的写入口（世界量在这里换算成 CSS 像素）。 */

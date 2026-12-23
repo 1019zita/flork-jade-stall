@@ -6,6 +6,18 @@ import mouseUrl from "../../../assets/office/mouse.png";
 import glassesUrl from "../../../assets/office/glasses_folded.png";
 import mugUrl from "../../../assets/office/mug_coffee.png";
 import notePadUrl from "../../../assets/office/sticky_note_pad.png";
+import penBlackUrl from "../../../assets/office/supply_pen_black.png";
+import penBlueUrl from "../../../assets/office/supply_pen_blue.png";
+import pencilUrl from "../../../assets/office/supply_pencil.png";
+import noteYellowUrl from "../../../assets/office/supply_note_yellow.png";
+import notePinkUrl from "../../../assets/office/supply_note_pink.png";
+import noteBlueUrl from "../../../assets/office/supply_note_blue.png";
+import paperBallUrl from "../../../assets/office/supply_paper_ball.png";
+import paperBallLinedUrl from "../../../assets/office/supply_paper_ball_lined.png";
+import staplerUrl from "../../../assets/office/supply_stapler.png";
+import paperClipUrl from "../../../assets/office/supply_paper_clip.png";
+import binderClipUrl from "../../../assets/office/supply_binder_clip.png";
+import cursorUrl from "../../../assets/office/cursor_arrow.png";
 import type { Vec2 } from "../core/math";
 import { DESK, GLASSES, KEYBOARD, MONITOR, NOTE_PAD, OFFICE_SET, pj } from "../scene/office-set";
 import type { Box } from "../scene/props";
@@ -50,7 +62,10 @@ export const OFFICE_ART: Partial<Record<OfficeArtKey, ArtPlacement>> = {
   notePad: { sprite: "officeNotePad", anchor: pj(NOTE_PAD.x, H, NOTE_PAD.z), box: { x: -8.16, y: -8.29, w: 16.13, h: 9.46 } },
 };
 
-/** 贴图要加载的文件（键和 {@link OFFICE_ART} 里的 `sprite` 对应）。 */
+/**
+ * 贴图要加载的文件：布景（键和 {@link OFFICE_ART} 里的 `sprite` 对应）、甩他时掉出来的文具（scene/office-supplies.ts 的清单），
+ * 还有彩蛋里他攥住的那支手绘光标。
+ */
 export const OFFICE_SPRITES: Readonly<Record<string, string>> = {
   officeDesk: deskUrl,
   officeChair: chairUrl,
@@ -60,6 +75,18 @@ export const OFFICE_SPRITES: Readonly<Record<string, string>> = {
   officeGlasses: glassesUrl,
   officeMug: mugUrl,
   officeNotePad: notePadUrl,
+  officePenBlack: penBlackUrl,
+  officePenBlue: penBlueUrl,
+  officePencil: pencilUrl,
+  officeNoteYellow: noteYellowUrl,
+  officeNotePink: notePinkUrl,
+  officeNoteBlue: noteBlueUrl,
+  officePaperBall: paperBallUrl,
+  officePaperBallLined: paperBallLinedUrl,
+  officeStapler: staplerUrl,
+  officePaperClip: paperClipUrl,
+  officeBinderClip: binderClipUrl,
+  officeCursor: cursorUrl,
 };
 
 /** 贴图在世界里占的框（锚点放在 `at`）。 */

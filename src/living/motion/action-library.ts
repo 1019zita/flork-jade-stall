@@ -403,7 +403,7 @@ export function* landed(ctx: ActorContext, impact: number): Script {
 
 /**
  * 从屏幕别处走回家（全屏时被扔远了）：按场景给的路线走（摊位上沿屏幕地面走到近的那头、再沿坡走进桌子后面；
- * 工位上桌子挡着右边，只能绕到左边再上坡）。走得远就小跑着赶回去，回到家再接着干活或坐回去。
+ * 工位上从桌子前面走到近的那头再上坡，从右头上来的从桌子后面走到转椅）。走得远就小跑着赶回去，回到家再接着干活或坐回去。
  */
 export function* returnHome(ctx: ActorContext): Script {
   const { motor, speech, stage } = ctx;
@@ -454,7 +454,8 @@ export function* goSit(ctx: ActorContext): Script {
   try {
     const seat = stage.seat();
     const dir = Math.sign(seat.x - motor.root.x) || 1;
-    const stand = seat.x - 13 * dir;
+    // 站到座位旁边再跳上去，但不出家的范围：工位的转椅在家的右头，再往右就站进桌子里了。
+    const stand = clamp(seat.x - 13 * dir, stage.home.minX, stage.home.maxX);
     motor.lookAt({ x: seat.x, y: seat.y + 8 });
     yield* walkTo(ctx, stand, 12);
     if (Math.abs(motor.root.x - stand) > 4) return;

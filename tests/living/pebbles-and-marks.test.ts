@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Brain } from "../../src/living/behavior/brain";
 import { StallRoutine } from "../../src/living/behavior/stall-routine";
+import { StallAntics } from "../../src/living/behavior/stall-antics";
 import { distance, pointInPolygon } from "../../src/living/core/math";
 import { Actor } from "../../src/living/cast/actor";
 import { Rng } from "../../src/living/core/random";
@@ -34,7 +35,7 @@ function makeWorld(seed = 9) {
   const rng = new Rng(seed);
   const effects = new Effects(rng);
   const ctx: StallContext = actorContext(new Actor("host", motor), scene, effects, rng);
-  const brain = new Brain(ctx, new StallRoutine(ctx));
+  const brain = new Brain(ctx, new StallRoutine(ctx), (host) => new StallAntics(ctx, host));
   const step = (seconds = DT): void => {
     const n = Math.max(1, Math.round(seconds / DT));
     for (let i = 0; i < n; i += 1) {

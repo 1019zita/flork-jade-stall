@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_PACER, EPSILON_MAX, EPSILON_MIN, FramePacer, pacingEpsilon, type PacerSample } from "../../src/living/app/frame-pacer";
 import { Brain } from "../../src/living/behavior/brain";
 import { StallRoutine } from "../../src/living/behavior/stall-routine";
+import { StallAntics } from "../../src/living/behavior/stall-antics";
 import { Rng } from "../../src/living/core/random";
 import type { ResultId } from "../../src/living/jade/catalog";
 import { ActionRunner } from "../../src/living/motion/actions";
@@ -311,7 +312,7 @@ describe("paced presentation looks the same as 60 fps", () => {
   it("sitting still on the stool: far fewer presents, and every skipped frame is within ε of what 60 fps would show", { timeout: 60_000 }, () => {
     const world = makeWorld(20261213);
     world.motor.seatAt(world.scene.seat());
-    const brain = new Brain(world.ctx, new StallRoutine(world.ctx));
+    const brain = new Brain(world.ctx, new StallRoutine(world.ctx), (host) => new StallAntics(world.ctx, host));
     brain.autonomy = false;
     const drive = (dt: number): void => {
       brain.update(dt, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
@@ -332,7 +333,7 @@ describe("paced presentation looks the same as 60 fps", () => {
   it("autonomous life from the stool (fidgets, bubbles, getting up for business): skipped frames are within ε", { timeout: 60_000 }, () => {
     const world = makeWorld(7);
     world.motor.seatAt(world.scene.seat());
-    const brain = new Brain(world.ctx, new StallRoutine(world.ctx));
+    const brain = new Brain(world.ctx, new StallRoutine(world.ctx), (host) => new StallAntics(world.ctx, host));
     brain.autonomy = true;
     const drive = (dt: number): void => {
       brain.update(dt, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Rng } from "../../src/living/core/random";
 import { Brain } from "../../src/living/behavior/brain";
 import { StallRoutine } from "../../src/living/behavior/stall-routine";
+import { StallAntics } from "../../src/living/behavior/stall-antics";
 import { Actor } from "../../src/living/cast/actor";
 import { actorContext } from "../../src/living/motion/action-library";
 import type { StallContext } from "../../src/living/motion/jade-actions";
@@ -81,7 +82,7 @@ describe("stool: sitting and waiting for customers", () => {
   it("the brain opens the stall sitting, gets up to work, and goes back to the stool to wait after restocking", () => {
     const { scene, motor, ctx, step } = makeWorld(9);
     motor.seatAt(scene.seat());
-    const brain = new Brain(ctx, new StallRoutine(ctx));
+    const brain = new Brain(ctx, new StallRoutine(ctx), (host) => new StallAntics(ctx, host));
     let firstWork = -1;
     let t = 0;
     const tick = 0.25;

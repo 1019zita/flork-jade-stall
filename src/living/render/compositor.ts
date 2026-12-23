@@ -3,7 +3,7 @@ import type { Vec2 } from "../core/math";
 import { JadePainter } from "../jade/jade-painter";
 import { JadePiece } from "../jade/piece";
 import { SIDES, type Side } from "../rig/flork-model";
-import type { Effects, Pebble } from "../scene/effects";
+import { LITTER_FADE, litterSize, type Effects, type Pebble } from "../scene/effects";
 import { DETAIL_BUBBLES, ICON_BUBBLES, placeBubble, WORD_BUBBLES } from "../scene/bubble-art";
 import type { Box } from "../scene/props";
 import type { ScreenBounds, Stage } from "../scene/stage";
@@ -38,6 +38,9 @@ export interface Frame<S extends Stage = Stage> {
   debug: boolean;
 }
 
+/** 甩出来的小东西离地面这么近（世界单位）时，脚下画一小片影子。 */
+const LITTER_SHADOW_LIFT = 20;
+
 /** 碰撞沿用外接圆，贴边时按旋转、压扁和淡出后的真实轮廓补齐间隙。 */
 function boulderCenter(p: Pebble, bounds: ScreenBounds, sx: number, sy: number): Vec2 {
   const c = Math.cos(p.angle);
@@ -63,8 +66,8 @@ function boulderCenter(p: Pebble, bounds: ScreenBounds, sx: number, sy: number):
 /**
  * 合成：场景画家先按场景的深度规则画好场景和角色，再在上面画石子、粒子、漫画标记、气泡、调试叠加。
  *
- * 层序（后 → 前）：场景与角色（{@link StagePainter}，摊位见 stall-painter）→ 石子/巨石 → 粒子
- *                  → 彩蛋恢复时的主角（压在一切之上）→ 漫画标记 → 气泡 → 调试。
+ * 层序（后 → 前）：场景与角色（{@link StagePainter}，摊位见 stall-painter）→ 石子/巨石 → 甩出来的小东西（工位的文具）
+ *                  → 粒子 → 彩蛋恢复时的主角（压在一切之上）→ 漫画标记 → 气泡 → 调试。
  * 漫画标记和气泡每个角色各一份，先主角、再按出场顺序画访客。
  */
 export class Compositor<S extends Stage = Stage> {
@@ -126,16 +129,17 @@ export class Compositor<S extends Stage = Stage> {
       jade: this.jade,
       sprites: this.sprites,
       shadow: (actor) => this.drawShadow(ctx, actor),
-      actor: (actor, arm, skip) => {
-        const pass = (): void => this.drawActor(ctx, frame, actor, arm, skip);
+      actor: (actor, arm, skip, backing) => {
+        const pass = (): void => this.drawActor(ctx, frame, actor, arm, skip, backing);
         if (spin && actor === host) late.actor = pass;
         else pass();
       },
     };
     this.stagePainter.paint(ctx, view, frame, kit);
 
-    // 小石子与巨石、粒子、漫画标记、气泡。
+    // 小石子与巨石、甩出来的小东西、粒子、漫画标记、气泡。
     this.drawPebbles(ctx, frame);
+    this.drawLitter(ctx, frame);
     for (const p of effects.particles) {
       if (p.age < 0) continue;
       const fade = 1 - p.age / p.life;
@@ -174,13 +178,25 @@ export class Compositor<S extends Stage = Stage> {
 
   /**
    * 角色：腿 → 身后的手臂 → 身体 → 身前的手臂。`skip` 的手臂由场景画在别的层里。
-   * 擦嘴时右手在脸前，嘴角那滴彩虹画在身体和手之间。
+   * 擦嘴时右手在脸前，嘴角那滴彩虹画在身体和手之间。`backing` 见 {@link PaintKit.actor}。
    */
-  private drawActor(ctx: CanvasRenderingContext2D, frame: Frame<S>, actor: Actor, arm: (side: Side) => void, skip: (side: Side) => boolean): void {
+  private drawActor(
+    ctx: CanvasRenderingContext2D,
+    frame: Frame<S>,
+    actor: Actor,
+    arm: (side: Side) => void,
+    skip: (side: Side) => boolean,
+    backing?: Box,
+  ): void {
     const { time } = frame;
     const geo = actor.motor.geometry;
     const spin = actor === frame.host ? frame.stage.spinRecovery : null;
     ctx.save();
+    if (backing) {
+      ctx.beginPath();
+      ctx.rect(backing.x0, backing.y0, backing.x1 - backing.x0, backing.y1 - backing.y0);
+      ctx.clip();
+    }
     ctx.globalCompositeOperation = "source-atop";
     this.painter.legHalo(ctx, geo, time);
     ctx.restore();
@@ -193,7 +209,7 @@ export class Compositor<S extends Stage = Stage> {
   }
 
   /**
-   * 这一帧会画到的世界范围（场景 + 角色及手里的东西 + 气泡/漫画标记 + 粒子 + 石子）。
+   * 这一帧会画到的世界范围（场景 + 角色及手里的东西 + 气泡/漫画标记 + 粒子 + 石子 + 甩出来的小东西）。
    * 全屏时画布只铺在这个范围上：GPU 填充和窗口合成的代价跟内容大小成正比，而不是跟屏幕大小。
    */
   contentBounds(frame: Frame<S>): Box {
@@ -214,6 +230,12 @@ export class Compositor<S extends Stage = Stage> {
     for (const p of effects.pebbles) {
       const r = p.radius * (p.isBoulder ? 1.2 : 1) + 4;
       add(p.pos.x - r, p.pos.y - r, p.pos.x + r, Math.max(p.pos.y + r, pebbleFloor + 3));
+    }
+    for (const p of effects.litter) {
+      const r = 0.5 * Math.hypot(p.spec.w, p.spec.h) + 3;
+      // 挨着地面时脚下有影子。
+      const bottom = p.pos.y + r > pebbleFloor - LITTER_SHADOW_LIFT ? Math.max(p.pos.y + r, pebbleFloor + 3) : p.pos.y + r;
+      add(p.pos.x - r, p.pos.y - r, p.pos.x + r, bottom);
     }
     return box;
   }
@@ -334,6 +356,38 @@ export class Compositor<S extends Stage = Stage> {
       ctx.lineJoin = "round";
       ctx.strokeStyle = this.painter.style.ink;
       ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** 甩出来的小东西（工位的文具）：贴图拉伸进各自的框（纸片翻面时横向压扁），挨着地面时脚下一小片影子，最后淡出。 */
+  private drawLitter(ctx: CanvasRenderingContext2D, frame: Frame<S>): void {
+    const { effects, stage } = frame;
+    if (effects.litter.length === 0) return;
+    const floorY = stage.bounds().floor;
+    for (const p of effects.litter) {
+      const fade = Math.max(0, Math.min(1, (p.life - p.age) / LITTER_FADE));
+      if (fade <= 0.01) continue;
+      const { w, h, mirror } = litterSize(p);
+      const lift = Math.max(0, floorY - p.pos.y - h * 0.5);
+      if (lift < LITTER_SHADOW_LIFT) {
+        const k = 1 - lift / LITTER_SHADOW_LIFT;
+        ctx.save();
+        ctx.globalAlpha = 0.14 * k * fade;
+        ctx.fillStyle = "#1a1a1a";
+        ctx.beginPath();
+        ctx.ellipse(p.pos.x, floorY + 0.4, Math.max(1.5, Math.max(w, h) * (0.28 + 0.18 * k)), 0.5 + 0.8 * k, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      const sprite = this.sprites.get(p.spec.sprite);
+      if (!sprite) continue;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(p.pos.x, p.pos.y);
+      ctx.rotate(p.angle);
+      if (mirror) ctx.scale(-1, 1);
+      ctx.drawImage(sprite.image, -w / 2, -h / 2, w, h);
       ctx.restore();
     }
   }

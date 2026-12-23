@@ -190,6 +190,12 @@ const DEFINITIONS = {
     posture: { squash: 0.05 },
     marks: { sweat: 0.8 },
   },
+  weary: {
+    // 社畜脸：眼皮耷拉、眼神放空、嘴抿成一条往下的线，肩膀塌着、头往前垂。不哭不闹，就是累。
+    label: "社畜脸",
+    face: face({ eyeSize: 0.92, lid: 0.72, lidSlant: -0.1, mouthWide: 0.12, smile: -0.32 }),
+    posture: { squash: 0.07, lean: 0.05, headTilt: 0.1 },
+  },
   queasy: {
     label: "晕得想吐",
     face: face({ eyeOpen: 0, eyeCurve: 1.35, eyeSlant: Math.PI / 2, smile: -1, mouthWide: 0.65 }),

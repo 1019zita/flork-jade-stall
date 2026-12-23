@@ -18,7 +18,7 @@ type OfficeStep = never;
 
 /**
  * 程序员的本职工作。现在还没有活可干，所以大脑一直让他歇着：坐回转椅，做些坐着也能做的小动作，
- * 没人理他太久就打个盹。被扔下来以后，他会绕到左边、上坡走回来，再坐回去。
+ * 没人理他太久就打个盹。被扔下来以后，他从近的那头上坡走回来（从右头就从桌子后面走），再坐回去。
  */
 export class OfficeRoutine implements Routine<OfficeStep> {
   readonly idleOptions: readonly IdleOption[];

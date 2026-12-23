@@ -159,7 +159,7 @@ export class LivingApp {
     this.actor = new Actor("host", this.motor);
     this.effects = new Effects(rng);
     const ctx = actorContext(this.actor, stage, this.effects, rng);
-    this.brain = new Brain(ctx, this.form.routine(ctx));
+    this.brain = new Brain(ctx, this.form.routine(ctx), (host) => this.form.antics(ctx, host));
     this.brain.autonomy = !params.has("still");
     // 导演用自己的随机数（种子由主种子派生）：没有来访时主角的表演和以前一模一样。`?novisits` 关掉来访。
     this.director = new Director(ctx, this.brain, this.form.visits(), Math.imul(seed, 0x9e3779b1) ^ 0x5bd1e995);
@@ -336,7 +336,7 @@ export class LivingApp {
       v.width * v.dpr,
       v.height * v.dpr,
       dt,
-      this.motor.mode === "ground" && this.effects.pebbles.length === 0 && !this.stage.isShaking,
+      this.motor.mode === "ground" && this.effects.pebbles.length === 0 && this.effects.litter.length === 0 && !this.stage.isShaking,
     );
   }
 
@@ -492,8 +492,8 @@ export class LivingApp {
   }
 
   /**
-   * 拖动场景：沿屏幕底边左右挪。人在场景里就跟着走（被晃得往后仰）；
-   * 人不在场景里（被扔到别处了），他留在屏幕原地。
+   * 拖动场景：沿屏幕底边左右挪。人站在场景自己的地面上就跟着走（被晃得往后仰）；
+   * 不在（被扔到别处了、在半空），他留在屏幕原地（见 Stage.carriesHost）。
    */
   private moveStage(pointer: PointerState, clientX: number, now: number): void {
     const v = this.view;
@@ -512,7 +512,7 @@ export class LivingApp {
     this.effects.shiftX(-dWorld);
     // 来访的人走在屏幕地面上：留在屏幕原地（他们要去的摊位一头跟着场景走，脚本每帧改道）。
     this.director.shiftX(-dWorld);
-    if (this.stage.spinRecovery || !this.stage.atHome(this.motor.root.x) || this.motor.mode !== "ground") {
+    if (!this.stage.carriesHost(this.motor)) {
       this.motor.shiftX(-dWorld);
     } else {
       // 脚下的场景突然动了：身体因惯性往反方向一晃。
@@ -658,7 +658,7 @@ export class LivingApp {
         if (pointer.dragging) {
           localStorage.setItem(stageKey(this.form), this.stageFrac.toFixed(4));
           // 松手：场景停下，人往前一冲。
-          if (this.stage.atHome(this.motor.root.x)) this.motor.kick("lean", clamp(pointer.stageVel * 0.006, -2.4, 2.4));
+          if (this.stage.carriesHost(this.motor)) this.motor.kick("lean", clamp(pointer.stageVel * 0.006, -2.4, 2.4));
         }
         return;
       }

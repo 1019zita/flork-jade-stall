@@ -64,6 +64,88 @@ export type Pebble = {
     }
 );
 
+/**
+ * 甩出来的小东西的手感：笔一类的细长硬物、订书机一类的沉东西、会弹会滚的纸团、飘的纸片（便利贴）、轻巧的夹子。
+ */
+export type LitterKind = "stick" | "block" | "ball" | "sheet" | "clip";
+
+/** 一种会被甩出来的小东西（形态自己列清单，见工位的 office-supplies.ts）。 */
+export interface LitterSpec {
+  /** SpriteStore 里的键：贴图拉伸进 w × h 的框（世界单位）。 */
+  readonly sprite: string;
+  readonly kind: LitterKind;
+  readonly w: number;
+  readonly h: number;
+  /** 落在地上平躺时竖直方向压成多少（1 = 立着的东西，比如订书机；便利贴压成一条）。 */
+  readonly lies: number;
+  /** 抽签权重。 */
+  readonly weight: number;
+}
+
+export interface Litter {
+  readonly spec: LitterSpec;
+  pos: Vec2;
+  vel: Vec2;
+  angle: number;
+  spin: number;
+  /** 纸片翻面的相位：画的时候横向按 cos 压扁（翻到背面时镜像）。 */
+  flip: number;
+  /** 纸片飘的时候左右荡的相位。 */
+  sway: number;
+  /** 竖直方向的压扁：1 → 落地后平躺的 `spec.lies`。 */
+  flat: number;
+  /** 撞框瞬间的弹性压扁（0..1，快速衰减）。 */
+  squash: number;
+  /** 落在地上不弹了：滑一下停住、躺平。 */
+  resting: boolean;
+  age: number;
+  life: number;
+}
+
+/** 每种手感的重力、空气阻力、弹性、乱转的快慢。纸片阻力大，飘着落下来。 */
+const LITTER_FEEL: Record<LitterKind, { gravity: number; drag: number; restitution: number; spin: number }> = {
+  stick: { gravity: 620, drag: 0.15, restitution: 0.32, spin: 9 },
+  block: { gravity: 680, drag: 0.1, restitution: 0.18, spin: 5 },
+  ball: { gravity: 620, drag: 0.25, restitution: 0.55, spin: 10 },
+  sheet: { gravity: 150, drag: 3.2, restitution: 0.2, spin: 3 },
+  clip: { gravity: 620, drag: 0.3, restitution: 0.38, spin: 14 },
+};
+
+export const MAX_LITTER = 48;
+/** 甩出小东西的频率是石子的多少（东西大，少甩一些）。 */
+const LITTER_RATE = 0.55;
+/** 最后这么多秒淡出。 */
+export const LITTER_FADE = 0.6;
+
+/** 画出来的大小（纸片翻面时横向压扁、落地后竖直压扁、撞框时弹性压扁），世界单位。 */
+export function litterSize(p: Litter): { w: number; h: number; mirror: boolean } {
+  const c = p.spec.kind === "sheet" ? Math.cos(p.flip) : 1;
+  const s = p.squash;
+  return { w: p.spec.w * Math.max(0.06, Math.abs(c)) * (1 + s * 0.18), h: p.spec.h * p.flat * (1 - s * 0.25), mirror: c < 0 };
+}
+
+/** 转过 `angle` 之后框的半宽、半高。 */
+function litterExtent(p: Litter): { hx: number; hy: number } {
+  const { w, h } = litterSize(p);
+  const c = Math.abs(Math.cos(p.angle));
+  const s = Math.abs(Math.sin(p.angle));
+  return { hx: 0.5 * (w * c + h * s), hy: 0.5 * (w * s + h * c) };
+}
+
+/**
+ * 被拎着甩的猛烈程度：≤ 0 是拎着没怎么动（或者慢慢挪），1 上下是在用力甩、来回猛晃或者转圈。
+ * 甩出石子、文具，工位的甩久了彩蛋，都按它算。
+ */
+export function swingIntensity(motor: CharacterMotor): number {
+  if (motor.mode !== "held") return 0;
+  const bodyVel = motor.pointVelocity({ x: 0, y: -24 });
+  const bodySpeed = Math.hypot(bodyVel.x, bodyVel.y);
+  const acc = motor.pivotAcceleration;
+  const accMag = Math.hypot(acc.x, acc.y);
+  const spinMag = Math.abs(motor.rotVel);
+  return Math.max((bodySpeed - 175) / 290, (accMag - 1250) / 2500, (spinMag - 2.8) / 4.0);
+}
+
 export const MAX_PEBBLES = 160;
 const PEBBLE_GRAVITY = 620;
 const PEBBLE_PALETTES: readonly PebblePalette[] = [
@@ -96,12 +178,13 @@ function restingAngle(p: Pebble): number {
 }
 
 /**
- * 全场共用的特效：粒子、石子、彩蛋巨石。都只是“带寿命的弹簧/弹道”，不是预先画好的序列帧。
+ * 全场共用的特效：粒子、石子、彩蛋巨石、甩出来的小东西（工位的文具）。都只是“带寿命的弹簧/弹道”，不是预先画好的序列帧。
  * 气泡跟着说话的人走，在各个角色自己身上（scene/speech.ts）。
  */
 export class Effects {
   readonly particles: Particle[] = [];
   readonly pebbles: Pebble[] = [];
+  readonly litter: Litter[] = [];
   onBoulderImpact: ((contact: Vec2, inwardAngle: number, impactSpeed: number) => void) | null = null;
   onBoulderLand: ((x: number, speed: number) => void) | null = null;
   wildSpinTime = 0;
@@ -230,10 +313,11 @@ export class Effects {
     this.boulderLaunched = false;
   }
 
-  /** 拖动摊位引起世界水平平移时，让小石子留在屏幕原位。 */
+  /** 拖动场景引起世界水平平移时，让小石子和甩出来的小东西留在屏幕原位。 */
   shiftX(dx: number): void {
     if (dx === 0) return;
     for (const p of this.pebbles) p.pos.x += dx;
+    for (const p of this.litter) p.pos.x += dx;
   }
 
   private makeRoomForPebble(): void {
@@ -288,19 +372,28 @@ export class Effects {
    * 快速甩动或来回猛晃时按甩动强度连续甩出并携带惯性初速度。
    */
   emitSwingPebbles(dt: number, motor: CharacterMotor, palette?: PebblePalette): number {
+    return this.emitSwing(dt, motor, 1, (at, vel) => this.spawnPebble(at, vel, { palette }));
+  }
+
+  /** 同样的甩法，甩出来的是清单里的小东西（工位：签字笔、便利贴、废纸团、订书机、曲别针……），按权重抽。 */
+  emitSwingLitter(dt: number, motor: CharacterMotor, catalog: readonly LitterSpec[]): number {
+    return this.emitSwing(dt, motor, LITTER_RATE, (at, vel) => {
+      const spec = this.rng.weighted(catalog, (s) => s.weight);
+      if (spec) this.spawnLitter(spec, at, vel);
+    });
+  }
+
+  /** 甩东西的共同部分：按甩动强度蓄能，攒够一个甩出一个，带着身上那一点的速度和惯性飞出去。`rate` 是蓄能快慢的倍数。 */
+  private emitSwing(dt: number, motor: CharacterMotor, rate: number, spawn: (at: Vec2, vel: Vec2) => void): number {
     this.pebbleCooldown = Math.max(0, this.pebbleCooldown - dt);
     if (motor.mode !== "held") return 0;
-    const bodyVel = motor.pointVelocity({ x: 0, y: -24 });
-    const bodySpeed = Math.hypot(bodyVel.x, bodyVel.y);
     const acc = motor.pivotAcceleration;
-    const accMag = Math.hypot(acc.x, acc.y);
-    const spinMag = Math.abs(motor.rotVel);
-    const intensity = Math.max((bodySpeed - 175) / 290, (accMag - 1250) / 2500, (spinMag - 2.8) / 4.0);
+    const intensity = swingIntensity(motor);
     if (intensity <= 0) {
       this.shakeCharge = Math.max(0, this.shakeCharge - dt * 2.5);
       return 0;
     }
-    this.shakeCharge += dt * (2.8 + Math.min(5.2, intensity * 4.2));
+    this.shakeCharge += dt * (2.8 + Math.min(5.2, intensity * 4.2)) * rate;
     let spawned = 0;
     while (this.shakeCharge >= 1 && this.pebbleCooldown <= 0) {
       this.shakeCharge -= 1;
@@ -330,10 +423,126 @@ export class Effects {
         vx *= k;
         vy *= k;
       }
-      this.spawnPebble(at, { x: vx, y: vy }, { palette });
+      spawn(at, { x: vx, y: vy });
       spawned += 1;
     }
     return spawned;
+  }
+
+  /** 甩出一件小东西（满了先挤掉最早的那件）。 */
+  spawnLitter(spec: LitterSpec, at: Vec2, vel: Vec2): Litter {
+    while (this.litter.length >= MAX_LITTER) this.litter.shift();
+    const feel = LITTER_FEEL[spec.kind];
+    const sheet = spec.kind === "sheet";
+    const item: Litter = {
+      spec,
+      pos: { ...at },
+      vel: { ...vel },
+      angle: sheet ? this.rng.range(-0.5, 0.5) : this.rng.range(0, Math.PI * 2),
+      spin: this.rng.range(-feel.spin, feel.spin),
+      flip: this.rng.range(0, Math.PI * 2),
+      sway: this.rng.range(0, Math.PI * 2),
+      flat: 1,
+      squash: 0,
+      resting: false,
+      age: 0,
+      // 落地以后还在地上躺一会儿（一地狼藉），再淡掉。纸片飘得慢，多给几秒。
+      life: sheet ? this.rng.range(6.5, 8) : this.rng.range(4.8, 6.2),
+    };
+    this.litter.push(item);
+    return item;
+  }
+
+  /** 甩出来的小东西：飞、撞屏幕边框、落地弹几下，纸团滚、便利贴飘下来躺平，最后淡出。 */
+  private updateLitter(dt: number, b: ScreenBounds): void {
+    for (let i = this.litter.length - 1; i >= 0; i -= 1) {
+      const p = this.litter[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        this.litter.splice(i, 1);
+        continue;
+      }
+      const kind = p.spec.kind;
+      const feel = LITTER_FEEL[kind];
+      p.squash *= Math.exp(-dt * 22);
+      if (p.resting) {
+        this.settleLitter(p, dt, b);
+        continue;
+      }
+      p.vel.x *= 1 - feel.drag * dt;
+      p.vel.y = p.vel.y * (1 - feel.drag * dt) + feel.gravity * dt;
+      if (kind === "sheet") {
+        // 纸片：左右荡着往下飘，荡到哪边就往哪边斜，飘得越快翻得越快。
+        p.sway += dt * 3.4;
+        p.vel.x += Math.cos(p.sway) * 130 * dt;
+        p.flip += dt * (1.6 + Math.min(7, Math.hypot(p.vel.x, p.vel.y) / 35));
+        p.angle += (Math.sin(p.sway) * 0.6 - p.angle) * Math.min(1, dt * 4) + p.spin * dt * 0.15;
+      } else {
+        p.angle += p.spin * dt;
+      }
+      p.pos.x += p.vel.x * dt;
+      p.pos.y += p.vel.y * dt;
+
+      const { hx, hy } = litterExtent(p);
+      const r = Math.max(1, Math.min(hx, hy));
+      if (p.pos.x - hx < b.left && p.vel.x < 0) {
+        p.pos.x = b.left + hx;
+        this.bounceLitter(p, -p.vel.x, "x", feel.restitution, r);
+      } else if (p.pos.x + hx > b.right && p.vel.x > 0) {
+        p.pos.x = b.right - hx;
+        this.bounceLitter(p, p.vel.x, "x", feel.restitution, r);
+      }
+      if (p.pos.y - hy < b.top && p.vel.y < 0) {
+        p.pos.y = b.top + hy;
+        this.bounceLitter(p, -p.vel.y, "y", feel.restitution, r);
+      }
+      if (p.pos.y + hy > b.floor) {
+        p.pos.y = b.floor - hy;
+        const vn = p.vel.y;
+        if (kind !== "sheet" && vn > (kind === "ball" ? 30 : 70)) {
+          this.bounceLitter(p, vn, "y", feel.restitution * (kind === "ball" ? 1 : 0.85), r);
+        } else {
+          p.resting = true;
+          p.vel.y = 0;
+        }
+      }
+    }
+  }
+
+  /** 撞框：法向速度按弹性反弹，切向打个折扣，转速跟着乱一下，压扁一下。 */
+  private bounceLitter(p: Litter, vn: number, axis: "x" | "y", restitution: number, r: number): void {
+    if (axis === "x") {
+      p.vel.x = -Math.sign(p.vel.x) * vn * restitution;
+      p.vel.y *= 0.8;
+    } else {
+      p.vel.y = -Math.sign(p.vel.y) * vn * restitution;
+      p.vel.x *= 0.75;
+    }
+    const tangent = axis === "x" ? p.vel.y : p.vel.x;
+    p.spin = clamp(p.spin * 0.45 + (tangent / r) * 0.3 + this.rng.range(-3, 3), -20, 20);
+    if (vn > 60) p.squash = Math.max(p.squash, clamp(vn / 600, 0.1, 0.6));
+  }
+
+  /** 落在地上：纸团接着滚，别的滑一下停住、放倒（长的东西横着躺），便利贴正面朝上压成一条。 */
+  private settleLitter(p: Litter, dt: number, b: ScreenBounds): void {
+    const kind = p.spec.kind;
+    if (kind === "ball") {
+      p.vel.x *= Math.exp(-dt * 1.4);
+      p.spin = p.vel.x / Math.max(1, p.spec.w * 0.5);
+      p.angle += p.spin * dt;
+    } else {
+      p.vel.x *= Math.exp(-dt * 7);
+      const lying = kind === "sheet" ? 0 : Math.round(p.angle / Math.PI) * Math.PI;
+      p.angle += (lying - p.angle) * Math.min(1, dt * 12);
+      p.spin = 0;
+      if (kind === "sheet") p.flip += (Math.round(p.flip / Math.PI) * Math.PI - p.flip) * Math.min(1, dt * 10);
+    }
+    if (Math.abs(p.vel.x) < 0.5) p.vel.x = 0;
+    p.flat += (p.spec.lies - p.flat) * Math.min(1, dt * 9);
+    p.pos.x += p.vel.x * dt;
+    const { hx, hy } = litterExtent(p);
+    p.pos.x = clamp(p.pos.x, b.left + hx, b.right - hx);
+    p.pos.y = b.floor - hy;
   }
 
   /**
@@ -513,8 +722,9 @@ export class Effects {
     }
   }
 
-  /** `bounds`：石子在其中弹跳的世界范围（全屏时是屏幕，否则是场景自己的小窗，见 Stage.bounds）。 */
+  /** `bounds`：石子和甩出来的小东西在其中弹跳的世界范围（全屏时是屏幕，否则是场景自己的小窗，见 Stage.bounds）。 */
   update(dt: number, bounds: ScreenBounds): void {
+    this.updateLitter(dt, bounds);
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
       const p = this.particles[i];
       p.age += dt;

@@ -1,3 +1,4 @@
+import { StallAntics } from "../behavior/stall-antics";
 import { StallRoutine, type Performable } from "../behavior/stall-routine";
 import { buyerVisit } from "../cast/stall-visits";
 import { RECIPES, RESULT_IDS, type ResultId } from "../jade/catalog";
@@ -50,6 +51,7 @@ export function stallForm(seed: number, params: URLSearchParams): Form<StallScen
     painter: new StallPainter(),
     sprites: STALL_SPRITES,
     routine: (ctx) => new StallRoutine(ctx),
+    antics: (ctx, host) => new StallAntics(ctx, host),
     visits: () => [buyerVisit(stage)],
     panel: (brain) => ({
       business: {
