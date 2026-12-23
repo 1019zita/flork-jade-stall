@@ -15,23 +15,31 @@ import stoolUrl from "../../../assets/props/small_stool.png";
 
 /**
  * 场景里的手绘道具图（`assets/props/`，CC BY-NC 4.0，见 `assets/props/LICENSE.md`）。
- * 角色本体不在这里：它由 rig 实时生成。
+ * 角色本体不在这里：它由 rig 实时生成。工位的布景图在 render/office-art.ts。
  */
-export const LIVING_SPRITES = {
+
+/** 两个形态都用的：气泡、特效。 */
+export const SHARED_SPRITES = {
+  bubbleAtlas: bubbleAtlasUrl,
+  dust: dustUrl,
+  sparkle: sparkleUrl,
+  cloud: cloudUrl,
+  sweat: sweatUrl,
+} as const;
+
+/** 赌石摊的桌子、凳子、招牌和道具。 */
+export const STALL_SPRITES = {
   table: tableUrl,
   stone: stoneUrl,
   flashlight: flashlightUrl,
   magnifier: magnifierUrl,
   sign: signUrl,
-  bubbleAtlas: bubbleAtlasUrl,
-  dust: dustUrl,
-  sparkle: sparkleUrl,
   cutter: cutterUrl,
   spray: sprayUrl,
   marker: markerUrl,
-  cloud: cloudUrl,
-  sweat: sweatUrl,
   stool: stoolUrl,
 } as const;
+
+export const LIVING_SPRITES = { ...SHARED_SPRITES, ...STALL_SPRITES } as const;
 
 export type SpriteKey = keyof typeof LIVING_SPRITES;

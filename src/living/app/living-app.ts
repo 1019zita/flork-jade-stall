@@ -13,7 +13,7 @@ import { FollowRect, type PixelRect } from "../render/follow-canvas";
 import { VisualSampler } from "../render/visual-signature";
 import { SpriteStore, spriteHit } from "../render/images";
 import { GROUND_OFFSET, SIDES } from "../rig/flork-model";
-import { LIVING_SPRITES } from "../scene/assets";
+import { SHARED_SPRITES } from "../scene/assets";
 import { Effects } from "../scene/effects";
 import type { ActorHit, Stage, StageHit } from "../scene/stage";
 import { JadePiece } from "../jade/piece";
@@ -147,7 +147,7 @@ export class LivingApp {
     this.resize();
     window.addEventListener("resize", () => this.resize());
 
-    await this.sprites.loadAll(LIVING_SPRITES);
+    await this.sprites.loadAll({ ...SHARED_SPRITES, ...this.form.sprites });
 
     const stage = this.stage;
     stage.attachSprites(this.sprites);

@@ -2,6 +2,7 @@ import { StallRoutine, type Performable } from "../behavior/stall-routine";
 import { buyerVisit } from "../cast/stall-visits";
 import { RECIPES, RESULT_IDS, type ResultId } from "../jade/catalog";
 import { StallPainter } from "../render/stall-painter";
+import { STALL_SPRITES } from "../scene/assets";
 import { LAYOUT, StallScene } from "../scene/stall-scene";
 import type { Form } from "./form";
 
@@ -47,6 +48,7 @@ export function stallForm(seed: number, params: URLSearchParams): Form<StallScen
     id: "stall",
     stage,
     painter: new StallPainter(),
+    sprites: STALL_SPRITES,
     routine: (ctx) => new StallRoutine(ctx),
     visits: () => [buyerVisit(stage)],
     panel: (brain) => ({

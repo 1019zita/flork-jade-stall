@@ -3,14 +3,15 @@ import { ObliqueCamera, OFFICE_CAMERA_ANGLES, type Vec3 } from "../space/camera"
 import { boxFaces, WORLD_BASIS, yawBasis, type Basis, type Extent, type Face } from "../space/solids";
 
 /**
- * 工位（B 形态）的布景：桌子、转椅、显示器、键盘、杯子、眼镜……都是三维的方块和圆柱，用斜视镜头投影到世界坐标里画。
- * 尺寸和摆放照定稿的草图（偏航 36°、俯视 22°）。
+ * 工位（B 形态）的布景：桌子、转椅、显示器、键盘、杯子、眼镜……都是三维的方块和圆柱，用斜视镜头投影到世界坐标里。
+ * 尺寸和摆放照定稿的草图；镜头偏航 36°、俯视 4°，几乎平视（见 OFFICE_CAMERA_ANGLES）。
  *
  * 三维坐标（单位同世界）：X、Z 铺在地上，Y 朝上。桌子占 X 0…70、Z 0…115，桌角 (70, 0) 离镜头最近，
  * 桌子左侧的长边（X = 0）是主角坐的那一边，下面是空的（放腿）；显示器背对镜头，屏幕朝着他。
  *
- * 这里只有几何（场景用来做命中测试、定座位和桌沿分界线，画家用来画），没有画布。
- * 这些东西现在用程序画（平涂 + 墨线，和草图一样）；以后有手绘贴图，可以按同样的位置换上去。
+ * 这里只有几何，没有画布。场景用它做命中测试、定座位和桌沿分界线；画上去的是手绘贴图（render/office-art.ts），
+ * 贴在这里算出来的位置上。几何本身也能画成平涂 + 墨线的草图（render/office-sketch.ts）：
+ * 出图时给生图模型当结构参考，贴图缺了也拿它顶上。
  */
 
 /** 三维原点 (0, 0, 0)（桌子左前角着地处）在世界里的位置。 */
@@ -44,20 +45,42 @@ export const CHAIR_HOME: ChairPose = { x: -33, z: 19.5, psi: deg(5), recline: 0.
 /** 坐下时身体底边中点落在座面中心往前这么远处。 */
 const SIT_FORWARD = 6;
 
+/** 转椅底座中心着地处（屏幕坐标）：转椅贴图的锚点。 */
+export function chairBase(chair: ChairPose): Vec2 {
+  return pj(chair.x, 0, chair.z);
+}
+
 /** 坐在这把椅子上时身体底边中点的三维位置。 */
 export function seatPoint(chair: ChairPose): Vec3 {
   return { x: chair.x + SIT_FORWARD * Math.cos(chair.psi), y: SEAT_HEIGHT, z: chair.z + SIT_FORWARD * Math.sin(chair.psi) };
 }
 
-/** 桌上东西的摆放（三维地面坐标）。键盘顺着桌子长边斜放在他肚子前面。 */
+/**
+ * 桌上的一个位置，按屏幕上的横向位置和纵深给：`across` 是离桌子左前角（三维原点）往右多远（屏幕 x），
+ * `depth` 是纵深（camera.depth，越大越远）。镜头几乎平视，桌上的东西在屏幕上差不多排在同一条线上，
+ * 纵深只差出零点几个单位的高低：左右叠在一起就糊成一团。所以先在屏幕上从左到右排好，再换回桌面坐标。
+ */
+export function deskSpot(across: number, depth: number): { x: number; z: number } {
+  const c = Math.cos(OFFICE_CAMERA_ANGLES.yaw);
+  const s = Math.sin(OFFICE_CAMERA_ANGLES.yaw);
+  return { x: across * c - depth * s, z: across * s + depth * c };
+}
+
+/**
+ * 桌上东西的摆放（三维地面坐标）。屏幕上从左到右：他（坐在桌子左头外面）、键盘、鼠标、眼镜（这三样矮，摆在显示器前面）、
+ * 显示器后面垂下去的线、杯子、一叠便利贴（笔压在上面）。
+ * 键盘顺着桌子长边斜放在他肚子前面。
+ */
 export const KEYBOARD = { x: 3, z: 30, width: 9, length: 30, height: 2.2 } as const;
 export const MONITOR = { x: 24, z: 68, psi: deg(155) } as const;
-export const MUG = { x: 38, z: 40 } as const;
-export const MOUSE = { x: 21, z: 21 } as const;
-export const NOTES = { x: 30, z: 5 } as const;
-export const PEN = { x: 50, z: 22 } as const;
-/** 叠好放在桌角的眼镜（凑近看屏幕时戴上）。 */
-export const GLASSES = { x: 12, z: 14 } as const;
+export const MOUSE = deskSpot(49.5, 15);
+/** 叠好放在桌上的眼镜（凑近看屏幕时戴上）。 */
+export const GLASSES = deskSpot(61.5, 5);
+export const MUG = deskSpot(90, 25);
+/** 一叠便利贴（方块，转了一点），笔压在上面：控制台的隐藏入口。 */
+export const NOTE_PAD = { ...deskSpot(109, 50), size: 11, height: 6, psi: deg(12) } as const;
+/** 显示器的线从桌子右侧（X = 桌宽）这里垂下去：在显示器右边、杯子左边的空当里。 */
+const CABLE_DROP_Z = 45;
 
 // ---------------------------------------------------------------------------
 // 颜色（和草图一致）
@@ -76,6 +99,7 @@ export const WOOD: Tones = { top: "#ece7dc", left: "#ddd5c3", right: "#c6bba6" }
 export const DARK: Tones = { top: "#55595f", left: "#3d4146", right: "#2f3236" };
 export const KEYS: Tones = { top: "#d7dbe0", left: "#b8bec6", right: "#a3aab3" };
 export const CHAIR_TONES: Tones = { top: "#5f656d", left: "#484d54", right: "#393d43" };
+export const PAD_TONES: Tones = { top: "#fff3b0", left: "#ffe27a", right: "#f0cd57" };
 
 // ---------------------------------------------------------------------------
 // 几何
@@ -184,13 +208,15 @@ function monitorGeometry(): MonitorGeometry {
     const v = -9 + k * 3;
     vents.push({ a: P(-7.55, H + 30.5, v), b: P(-7.55, H + 27, v) });
   }
+  // 从后壳出来，沿桌面走到桌子右侧，翻过桌沿差不多笔直地垂到地上。
+  const z0 = CABLE_DROP_Z;
   const cables = [-4, 3].map((dv) => [
     P(-6.5, H + 15, dv),
     P(-12, H + 1, dv),
-    pj(DESK.w, H + 0.3, m.z - 6 + dv),
-    pj(DESK.w + 1.6, H - 14, m.z - 9 + dv),
-    pj(DESK.w + 2.2, 12, m.z - 15 + dv * 1.6),
-    pj(DESK.w + 2.4, 0.5, m.z - 22 + dv * 2),
+    pj(DESK.w, H + 0.3, z0 + dv),
+    pj(DESK.w + 1.4, H - 12, z0 - 1 + dv),
+    pj(DESK.w + 2, 14, z0 - 2.5 + dv * 1.3),
+    pj(DESK.w + 2.4, 0.5, z0 - 5 + dv * 1.6),
   ]);
   const edge = P(1.6, H + 24, 23);
   return {
@@ -243,19 +269,51 @@ function mugGeometry(): MugGeometry {
   return { top: pj(MUG.x, DESK.h + height, MUG.z), bottom: pj(MUG.x, DESK.h, MUG.z), r0: 4.3, r1: 4.5, flat: SIN_PITCH, coffee: 3.6, height };
 }
 
-/** 鼠标和它的线。 */
+/** 鼠标（无线的）：趴在桌面上的一个小圆包，`body` 是它着桌的中心。 */
 export interface MouseGeometry {
   body: Vec2;
-  cable: Vec2[];
 }
 
-/** 便利贴（两张叠着）。 */
-export interface NoteGeometry {
-  quad: Vec2[];
-  color: string;
+/** 一叠便利贴：一个扁方块，侧面几道纸页的缝；笔压在上面。 */
+export interface NotePadGeometry {
+  pad: Solid;
+  /** 侧面上的纸页缝。 */
+  sheets: Segment[];
+  pen: { body: Segment; tip: Segment };
 }
 
-/** 叠好放在桌上的眼镜：两片镜片（平放，投影成椭圆）、鼻梁、折起来的镜腿。 */
+function notePadGeometry(): NotePadGeometry {
+  const { x, z, size, height, psi } = NOTE_PAD;
+  const T = yawBasis(x, z, psi);
+  const H = DESK.h;
+  const half = size / 2;
+  const pad = solid(T, [-half, half, H, H + height, -half, half], PAD_TONES, 1.1);
+  const sheets: Segment[] = [];
+  for (const face of pad.faces) {
+    if (face.tone === "top") continue;
+    // 竖着的面：四个角按 y 分出底边、顶边，在中间几个高度上连一道缝。
+    const byY = [...face.points].sort((a, b) => b.y - a.y);
+    const bottom = byY.slice(0, 2).sort((a, b) => a.x - b.x);
+    const top = byY.slice(2).sort((a, b) => a.x - b.x);
+    for (const t of [0.3, 0.55, 0.8]) {
+      sheets.push({ a: lerp2(bottom[0], top[0], t), b: lerp2(bottom[1], top[1], t) });
+    }
+  }
+  const P = (u: number, y: number, v: number): Vec2 => p3(T(u, y, v));
+  const y = H + height + 0.8;
+  return {
+    pad,
+    sheets,
+    pen: { body: { a: P(-half + 0.5, y, 1.5), b: P(half - 0.5, y, -1.5) }, tip: { a: P(half - 2.8, y, -0.7), b: P(half - 0.5, y, -1.5) } },
+  };
+}
+
+const lerp2 = (a: Vec2, b: Vec2, t: number): Vec2 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+
+/**
+ * 叠好立在桌上的眼镜：镜腿折起来垫在后面，两片镜片立着、朝着镜头（平视时平放的眼镜只剩一条线，立着才认得出来）。
+ * 两片镜片（椭圆）、鼻梁、从镜框外侧折到下面的镜腿。
+ */
 export interface GlassesGeometry {
   lenses: Vec2[];
   rx: number;
@@ -266,20 +324,23 @@ export interface GlassesGeometry {
 
 function glassesGeometry(): GlassesGeometry {
   const { x, z } = GLASSES;
-  const y = DESK.h + 0.6;
+  const r = 3.3;
+  // 镜片往后仰一点，看上去比正圆矮。
+  const ry = r * 0.82;
+  const y = DESK.h + ry + 0.4;
   // 两片镜片沿屏幕水平方向（三维里的 (cos36°, sin36°)）排开。
   const c = Math.cos(OFFICE_CAMERA_ANGLES.yaw);
   const s = Math.sin(OFFICE_CAMERA_ANGLES.yaw);
-  const half = 4.4;
+  const half = 4.2;
   const lenses = [pj(x - c * half, y, z - s * half), pj(x + c * half, y, z + s * half)];
-  const r = 3.4;
-  const back = (p: Vec2, dx: number): Segment => ({ a: { x: p.x + dx, y: p.y - 0.3 }, b: { x: p.x + dx * 0.2, y: p.y - r * SIN_PITCH - 1.6 } });
+  const deskY = pj(x, DESK.h, z).y;
+  const fold = (p: Vec2, dx: number): Segment => ({ a: { x: p.x + dx, y: p.y - ry * 0.15 }, b: { x: p.x + dx * 0.35, y: deskY - 0.2 } });
   return {
     lenses,
     rx: r,
-    ry: r * SIN_PITCH,
-    bridge: { a: { x: lenses[0].x + r * 0.95, y: lenses[0].y - 0.4 }, b: { x: lenses[1].x - r * 0.95, y: lenses[1].y - 0.4 } },
-    temples: [back(lenses[0], -r * 0.9), back(lenses[1], r * 0.9)],
+    ry,
+    bridge: { a: { x: lenses[0].x + r * 0.95, y: lenses[0].y - ry * 0.3 }, b: { x: lenses[1].x - r * 0.95, y: lenses[1].y - ry * 0.3 } },
+    temples: [fold(lenses[0], -r), fold(lenses[1], r)],
   };
 }
 
@@ -290,8 +351,7 @@ export interface OfficeSet {
   keyboard: KeyboardGeometry;
   mug: MugGeometry;
   mouse: MouseGeometry;
-  notes: NoteGeometry[];
-  pen: { body: Segment; tip: Segment };
+  notePad: NotePadGeometry;
   glasses: GlassesGeometry;
 }
 
@@ -300,25 +360,10 @@ export const OFFICE_SET: OfficeSet = {
   monitor: monitorGeometry(),
   keyboard: keyboardGeometry(),
   mug: mugGeometry(),
-  mouse: {
-    body: pj(MOUSE.x, DESK.h + 1.2, MOUSE.z),
-    cable: [pj(MOUSE.x, DESK.h + 1.2, MOUSE.z), pj(MOUSE.x - 6, DESK.h, MOUSE.z + 6), pj(MOUSE.x - 9, DESK.h, MOUSE.z + 14)],
-  },
-  notes: [
-    { quad: noteQuad(NOTES.x, NOTES.z), color: "#fff3b0" },
-    { quad: noteQuad(NOTES.x + 4, NOTES.z + 3), color: "#ffe27a" },
-  ],
-  pen: {
-    body: { a: pj(PEN.x, DESK.h + 0.8, PEN.z), b: pj(PEN.x + 3, DESK.h + 0.8, PEN.z + 11) },
-    tip: { a: pj(PEN.x + 2.2, DESK.h + 0.8, PEN.z + 8), b: pj(PEN.x + 3, DESK.h + 0.8, PEN.z + 11) },
-  },
+  mouse: { body: pj(MOUSE.x, DESK.h, MOUSE.z) },
+  notePad: notePadGeometry(),
   glasses: glassesGeometry(),
 };
-
-function noteQuad(x: number, z: number): Vec2[] {
-  const y = DESK.h + 0.05;
-  return [pj(x, y, z), pj(x + 9, y, z), pj(x + 9, y, z + 8), pj(x, y, z + 8)];
-}
 
 /**
  * 站在屏幕 y = `floorY` 那一排地面上的人，和他同一纵深处桌面那一层的屏幕 y：

@@ -18,6 +18,8 @@ export interface Form<S extends Stage = Stage> {
   readonly id: string;
   readonly stage: S;
   readonly painter: StagePainter<S>;
+  /** 这个形态的贴图（共用的气泡、特效之外）：键 → 文件地址。 */
+  readonly sprites: Readonly<Record<string, string>>;
   /** 这个形态的本职工作（大脑空闲时推进）。 */
   routine(ctx: ActorContext<S>): Routine;
   /** 别的 Flork 会来演的戏（导演按它们安排来访，cast/director.ts）。 */

@@ -3,9 +3,11 @@ import { approach, distanceToSegment, lerp, pointInPolygon, smoothstep, type Vec
 import type { JadeStone } from "../jade/material";
 import type { CharacterMotor, MotorEnvironment } from "../motion/motor";
 import type { SpriteStore } from "../render/images";
+import { hitArt, OFFICE_ART, type OfficeArtKey } from "../render/office-art";
 import { GROUND_OFFSET, SIDES, type Side } from "../rig/flork-model";
 import {
   CHAIR_HOME,
+  chairBase,
   chairGeometry,
   deskTopYAtFloor,
   DESK,
@@ -42,8 +44,11 @@ const SEAT_X = OFFICE_CAMERA.project(SEAT_3D).x;
 /** 桌子左前角的屏幕 x：在它右边落下来的人落在桌子前面（前排），不会落进桌子里。 */
 const DESK_CORNER_X = pj(0, 0, 0).x;
 
-/** 前排地面：桌子离镜头最近的那只脚往下一截，就是屏幕地面（任务栏上沿）。 */
-export const OFFICE_FRONT_FLOOR_Y = pj(DESK.w, 0, 0).y + 11.6;
+/**
+ * 前排地面：桌子离镜头最近的那只脚往下一截，就是屏幕地面（任务栏上沿）。
+ * 镜头几乎平视，地面压得很扁：这一截只要让前排的人脚底明显低过桌脚（连同桌子的描边和影子）就够了。
+ */
+export const OFFICE_FRONT_FLOOR_Y = pj(DESK.w, 0, 0).y + 4;
 
 /** 家的范围：转椅两边。右端再往右站，身体前沿就碰到桌子侧边了。 */
 const HOME_MIN_X = 100;
@@ -90,23 +95,31 @@ const solidShapes = (s: Solid): HitShape[] => s.faces.map((f) => ({ poly: f.poin
 const ellipsePoly = (c: Vec2, rx: number, ry: number, n = 12): Vec2[] =>
   Array.from({ length: n }, (_, i) => ({ x: c.x + Math.cos((i / n) * Math.PI * 2) * rx, y: c.y + Math.sin((i / n) * Math.PI * 2) * ry }));
 
-/** 桌子那一层（桌子、显示器和它的线、桌上的东西）的命中形状（静止时；晃动时整体平移）。 */
-function deskShapes(): HitShape[] {
+/** 桌子那一层里有贴图的几件东西。 */
+type DeskPiece = Exclude<OfficeArtKey, "chair">;
+
+/**
+ * 桌子那一层每件东西按几何的命中形状（静止时；晃动时整体平移）。有贴图时按贴图的不透明像素算（{@link hitArt}），
+ * 这些形状是贴图没加载时（以及测试里）的替身。
+ */
+function deskShapes(): Record<DeskPiece, HitShape[]> {
   const set = OFFICE_SET;
-  const shapes: HitShape[] = [];
-  for (const box of set.desk.boxes) shapes.push(...solidShapes(box));
-  for (const part of set.monitor.parts) shapes.push(...solidShapes(part));
-  for (const cable of set.monitor.cables) for (let i = 1; i < cable.length; i += 1) shapes.push({ a: cable[i - 1], b: cable[i], r: 1.2 });
-  shapes.push(...solidShapes(set.keyboard.body));
   const mug = set.mug;
-  shapes.push({ poly: [{ x: mug.top.x - mug.r1, y: mug.top.y - mug.r1 * mug.flat }, { x: mug.top.x + mug.r1 + 3.6, y: mug.top.y - mug.r1 * mug.flat }, { x: mug.bottom.x + mug.r0 + 3.6, y: mug.bottom.y + mug.r0 * mug.flat }, { x: mug.bottom.x - mug.r0, y: mug.bottom.y + mug.r0 * mug.flat }] });
-  shapes.push({ poly: ellipsePoly(set.mouse.body, 3.8, 2.6) });
-  for (const note of set.notes) shapes.push({ poly: note.quad });
-  shapes.push({ a: set.pen.body.a, b: set.pen.body.b, r: 1.4 });
   const g = set.glasses;
-  for (const lens of g.lenses) shapes.push({ poly: ellipsePoly(lens, g.rx + 0.6, g.ry + 0.8) });
-  return shapes;
+  const b = set.mouse.body;
+  return {
+    desk: set.desk.boxes.flatMap(solidShapes),
+    monitor: set.monitor.parts.flatMap(solidShapes),
+    keyboard: solidShapes(set.keyboard.body),
+    mouse: [{ poly: ellipsePoly({ x: b.x, y: b.y - 1.2 }, 3.9, 1.6) }],
+    glasses: g.lenses.map((lens) => ({ poly: ellipsePoly(lens, g.rx + 0.6, Math.max(g.ry, 0.6) + 0.8) })),
+    mug: [{ poly: [{ x: mug.top.x - mug.r1, y: mug.top.y - mug.r1 * mug.flat }, { x: mug.top.x + mug.r1 + 3.6, y: mug.top.y - mug.r1 * mug.flat }, { x: mug.bottom.x + mug.r0 + 3.6, y: mug.bottom.y + mug.r0 * mug.flat }, { x: mug.bottom.x - mug.r0, y: mug.bottom.y + mug.r0 * mug.flat }] }],
+    notePad: [...solidShapes(set.notePad.pad), { a: set.notePad.pen.body.a, b: set.notePad.pen.body.b, r: 1.4 }],
+  };
 }
+
+/** 显示器垂下来的线：一直是画出来的，没有贴图。 */
+const CABLE_SHAPES: HitShape[] = OFFICE_SET.monitor.cables.flatMap((cable) => cable.slice(1).map((p, i) => ({ a: cable[i], b: p, r: 1.2 })));
 
 /** 转椅的命中形状。 */
 function chairShapes(pose: ChairPose): HitShape[] {
@@ -119,6 +132,7 @@ function chairShapes(pose: ChairPose): HitShape[] {
 }
 
 const DESK_SHAPES = deskShapes();
+const DESK_PIECES = Object.keys(DESK_SHAPES) as DeskPiece[];
 
 export class OfficeScene implements Stage {
   readonly frame = OFFICE_FRAME;
@@ -322,25 +336,35 @@ export class OfficeScene implements Stage {
     return deskTopYAtFloor(this.homeFloor(this.hostX)) + this.shake.y;
   }
 
-  /** 点中了桌子那一层（桌子、显示器、桌上的东西）。 */
+  /** 点中了桌子那一层（桌子、显示器和垂下来的线、桌上的东西）。 */
   hitDesk(p: Vec2, pad: number): boolean {
     const s = this.shake;
     const q = { x: p.x - s.x, y: p.y - s.y };
-    return DESK_SHAPES.some((shape) => hitShape(shape, q, pad));
+    return DESK_PIECES.some((piece) => this.hitPiece(piece, q, pad)) || CABLE_SHAPES.some((shape) => hitShape(shape, q, pad));
+  }
+
+  /** 桌子那一层的一件东西（`q` 已经扣掉了晃动）：有贴图按贴图，没有按几何。 */
+  private hitPiece(piece: DeskPiece, q: Vec2, pad: number): boolean {
+    const art = OFFICE_ART[piece];
+    const sprite = art ? this.sprites?.get(art.sprite) : null;
+    if (art && sprite) return hitArt(sprite, art, q, pad);
+    return DESK_SHAPES[piece].some((shape) => hitShape(shape, q, pad));
   }
 
   hitChair(p: Vec2, pad: number): boolean {
     const c = this.chair;
+    const art = OFFICE_ART.chair;
+    const sprite = art ? this.sprites?.get(art.sprite) : null;
+    if (art && sprite) return hitArt(sprite, art, p, pad, chairBase(c));
     const key = `${c.x},${c.z},${c.psi},${c.recline}`;
     if (this.chairHits?.key !== key) this.chairHits = { key, shapes: chairShapes(c) };
     return this.chairHits.shapes.some((shape) => hitShape(shape, p, pad));
   }
 
-  /** 控制台的隐藏入口：桌上的便利贴。 */
+  /** 控制台的隐藏入口：桌上那叠便利贴（连同压在上面的笔）。 */
   hitPanelEntry(p: Vec2): boolean {
     const s = this.shake;
-    const q = { x: p.x - s.x, y: p.y - s.y };
-    return OFFICE_SET.notes.some((note) => pointInPolygon(q, note.quad));
+    return this.hitPiece("notePad", { x: p.x - s.x, y: p.y - s.y }, 0);
   }
 
   /**

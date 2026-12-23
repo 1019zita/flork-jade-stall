@@ -71,5 +71,8 @@ export class ObliqueCamera {
   }
 }
 
-/** 参考图量出来的工位镜头：偏航 36°、俯视 22°。 */
-export const OFFICE_CAMERA_ANGLES = { yaw: (36 * Math.PI) / 180, pitch: (22 * Math.PI) / 180 } as const;
+/**
+ * 工位的镜头：偏航 36°（桌子斜着，两个侧面都看得见），俯视只有 4°，几乎平视：
+ * 桌面只剩薄薄一条，立体感全靠两个侧面。地面也几乎压成一条线，前后两排只差几个单位。
+ */
+export const OFFICE_CAMERA_ANGLES = { yaw: (36 * Math.PI) / 180, pitch: (4 * Math.PI) / 180 } as const;

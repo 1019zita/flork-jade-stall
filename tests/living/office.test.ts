@@ -7,11 +7,14 @@ import { Rng } from "../../src/living/core/random";
 import { actorContext } from "../../src/living/motion/action-library";
 import { CharacterMotor } from "../../src/living/motion/motor";
 import type { Frame } from "../../src/living/render/compositor";
+import { artRect, OFFICE_ART, OFFICE_SPRITES, type OfficeArtKey } from "../../src/living/render/office-art";
 import { OfficePainter } from "../../src/living/render/office-painter";
+import { sketchBounds } from "../../src/living/render/office-sketch";
 import { GROUND_OFFSET, SIDES } from "../../src/living/rig/flork-model";
 import { Effects } from "../../src/living/scene/effects";
 import { OFFICE_FRONT_FLOOR_Y, OFFICE_HOME_FLOOR_Y, OFFICE_RAMP, OfficeScene } from "../../src/living/scene/office-scene";
-import { chairGeometry, DESK, OFFICE_SET, pj } from "../../src/living/scene/office-set";
+import { CHAIR_HOME, chairBase, chairGeometry, DESK, OFFICE_SET, pj } from "../../src/living/scene/office-set";
+import type { Box } from "../../src/living/scene/props";
 import type { ActorHit, ScreenBounds } from "../../src/living/scene/stage";
 
 const DT = 1 / 120;
@@ -119,6 +122,24 @@ describe("office: the set and the seated host", () => {
       expect(p.x).toBeLessThanOrEqual(b.x1);
     }
   });
+
+  it("lays every hand-drawn piece right over its geometry, so the art follows the set", () => {
+    // 贴图是对着几何的草图对位的，框和草图的范围几乎重合（最小的鼠标也有 0.84）。
+    // 几何挪了位置、改了尺寸而贴图没重新对位，这里就过不去。
+    const area = (b: Box) => Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0);
+    const overlap = (a: Box, b: Box) => {
+      const inter = area({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+      return inter / (area(a) + area(b) - inter);
+    };
+    const keys = Object.keys(OFFICE_ART) as OfficeArtKey[];
+    expect(keys).toHaveLength(8);
+    for (const key of keys) {
+      const art = OFFICE_ART[key]!;
+      expect(OFFICE_SPRITES[art.sprite], key).toBeTruthy();
+      const rect = artRect(art, key === "chair" ? chairBase(CHAIR_HOME) : art.anchor);
+      expect(overlap(rect, sketchBounds(key)), key).toBeGreaterThan(0.75);
+    }
+  });
 });
 
 describe("office: what a click lands on", () => {
@@ -148,8 +169,8 @@ describe("office: what a click lands on", () => {
     expect(shown).toBeGreaterThan((shown + hidden) * 0.2);
     // 空白处。
     expect(scene.pick({ x: 60, y: 40 }, 0, hit)).toBe("none");
-    // 便利贴：点中布景，也是控制台的隐藏入口。
-    const note = centroid(OFFICE_SET.notes[1].quad);
+    // 那叠便利贴（平视时看得见的是侧面）：点中布景，也是控制台的隐藏入口。
+    const note = centroid(OFFICE_SET.notePad.pad.faces.find((f) => f.tone !== "top")!.points);
     expect(scene.pick(note, 0, hit)).toBe("stage");
     expect(scene.hitPanelEntry(note)).toBe(true);
     expect(scene.hitPanelEntry(pj(DESK.w / 2, 20, 3))).toBe(false);
