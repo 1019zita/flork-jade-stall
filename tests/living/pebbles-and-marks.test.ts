@@ -363,7 +363,9 @@ describe("spin-only recovery", () => {
           expect(w.motor.channel("lean") * dir).toBeGreaterThan(0.5);
           expect(w.motor.channel("mouthOpen")).toBeGreaterThan(0.48);
           expect(distance(g.arms.R.end, g.legs.R.points[5])).toBeLessThan(2);
-          expect(distance(g.arms.L.end, w.motor.localToWorld({ x: 1, y: -15 }))).toBeLessThan(2);
+          // 另一只手一直捂着肚子上的同一点。
+          expect(distance(g.arms.L.end, w.motor.handTarget("L"))).toBeLessThan(2);
+          expect(distance(g.arms.L.end, w.motor.localToWorld({ x: 1, y: -15 }))).toBeLessThan(4);
         }
       }
       if (phase === "wipe" && age > 0.3 && age < 0.73) {

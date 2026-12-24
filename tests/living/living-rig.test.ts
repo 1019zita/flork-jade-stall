@@ -132,8 +132,9 @@ describe("motor", () => {
       for (const side of SIDES) {
         const target = GESTURES[gesture][side];
         if (!target) continue;
-        const goal = w.motor.localToWorld(target);
-        expect(distance(w.motor.geometry.arms[side].end, goal), `${id} ${gesture}.${side}`).toBeLessThan(1.5);
+        expect(distance(w.motor.geometry.arms[side].end, w.motor.handTarget(side)), `${id} ${gesture}.${side}`).toBeLessThan(1.5);
+        // 表情带着身子弯腰、压扁，手跟着肩膀或身上那一点走：离手势表里写的地方不会太远。
+        expect(distance(w.motor.handTarget(side), w.motor.localToWorld(target)), `${id} ${gesture}.${side}`).toBeLessThan(9);
         expect(w.motor.geometry.arms[side].reached, `${id} ${gesture}.${side}`).toBe(true);
         checked += 1;
       }

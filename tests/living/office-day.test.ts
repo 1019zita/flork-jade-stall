@@ -153,7 +153,8 @@ describe("office day: typing", () => {
     const w = atDesk();
     const { motor, scene, host } = w;
     const quad = ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).map(([t, k]) => keyAt(t, k));
-    const keysY = Math.min(...quad.map((p) => p.y));
+    // 键盘顶面在 x 处的屏幕高度（右头比左头高一点点）。
+    const keysY = (x: number): number => quad[0].y + ((quad[1].y - quad[0].y) * (x - quad[0].x)) / (quad[1].x - quad[0].x);
     w.brain.perform("code");
     run(w, { until: () => host.cadence === TYPE_FPS, limit: 6 });
     let frame = -1;
@@ -173,7 +174,7 @@ describe("office day: typing", () => {
         expect(tip.x).toBeGreaterThan(quad[0].x - 3);
         expect(tip.x).toBeLessThan(quad[1].x + 6);
         expect(tip.y).toBeLessThan(Math.max(...quad.map((p) => p.y)) + 1.2);
-        return tip.y > keysY - 1.4;
+        return tip.y > keysY(tip.x) - 1.4;
       });
       for (const side of down) pressed[side] += 1;
       if (down.length === 2) both += 1;
@@ -649,8 +650,10 @@ describe("office day: rig additions", () => {
     const { motor } = w;
     let behind = 0;
     const watch = (): void => {
+      const { arms, contour } = motor.geometry;
       if (motor.pose.behind.L) behind += DT;
-      expect(motor.geometry.arms.L.front).toBe(false);
+      // 画在身前的时候，手臂只能是垂在身体外侧。
+      if (arms.L.front) expect(arms.L.points.filter((p) => pointInPolygon(p, contour)).length).toBeLessThan(3);
     };
     perform(w, "kickBack", { each: watch });
     w.step(1.5, watch);

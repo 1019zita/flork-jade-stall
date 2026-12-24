@@ -453,7 +453,8 @@ describe("office: swung around", () => {
     expect(motor.handError("R").distance).toBeLessThan(2.5);
     expect(motor.geometry.head.center.y).toBeGreaterThan(grip.y);
     // 肘部往外撑：攥着光标的那只手臂从身子外侧折上去，不横过吻部和脸。
-    expect(motor.geometry.arms.R.front).toBe(false);
+    const { arms, contour } = motor.geometry;
+    expect(arms.R.points.slice(3).filter((p) => pointInPolygon(p, contour)).length).toBeLessThan(3);
     w.step(1, () => {
       if (w.brain.runner.name !== WEARY_ACTION) return;
       if (w.host.speech.bubble?.text === "...") sawDots = true;

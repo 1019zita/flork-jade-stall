@@ -1,5 +1,6 @@
 import type { Vec2 } from "../core/math";
-import { ARMS, GROUND_OFFSET, LEGS, type Side } from "./flork-model";
+import { elbowDirection, type Dir3 } from "./arm";
+import { ARMS, GROUND_OFFSET, LEGS, SIDES, type Side } from "./flork-model";
 
 /**
  * 姿态向量：Flork 在某一瞬间的全部自由度（约 40 个数）。
@@ -57,9 +58,9 @@ export interface Pose {
   fingers: Record<Side, number>;
   /** 手指要朝的方向（世界弧度）。 */
   fingerAngle: Record<Side, number>;
-  /** 软管弯曲侧（±1），由运动层带滞回选择。 */
-  armBend: Record<Side, number>;
-  /** 手臂在身后（抱着后脑勺）：和身体重叠的部分被身体挡住，不压在身前。 */
+  /** 肘想朝的方向（世界坐标，z 朝着镜头）：运动层按 {@link elbowDirection} 逐帧给出。 */
+  elbow: Record<Side, Dir3>;
+  /** 手臂画在身体后面（抱着后脑勺、从胸口伸手敲键盘）：运动层等手臂让开了身体再换。 */
   behind: Record<Side, boolean>;
   feet: Record<Side, Vec2>;
   /** 脚掌朝向（世界弧度）。 */
@@ -77,8 +78,18 @@ export function restFootWorld(side: Side, root: Vec2, facing = 1, scale = 1): Ve
   return { x: root.x + foot.x * facing * scale, y: root.y + GROUND_OFFSET * scale };
 }
 
+/** 手臂的外侧在画面的哪边（面朝 `mirror`）：R 在胸前那侧，L 在背后那侧。 */
+export const outwardOf = (side: Side, mirror: number): number => (side === "R" ? mirror : -mirror);
+
 /** 与母版完全一致的静止姿态。 */
 export function restPose(root: Vec2 = { x: 0, y: 0 }, facing = 1, scale = 1): Pose {
+  const hands = { L: restHandWorld("L", root, facing, scale), R: restHandWorld("R", root, facing, scale) };
+  const elbow = {} as Record<Side, Dir3>;
+  for (const side of SIDES) {
+    const { shoulder, length } = ARMS[side];
+    const at = { x: root.x + shoulder.x * facing * scale, y: root.y + shoulder.y * scale };
+    elbow[side] = elbowDirection(at, hands[side], length * scale, outwardOf(side, facing >= 0 ? 1 : -1), 0);
+  }
   return {
     root: { ...root },
     rot: 0,
@@ -100,12 +111,12 @@ export function restPose(root: Vec2 = { x: 0, y: 0 }, facing = 1, scale = 1): Po
     mouthOpen: 0,
     mouthWide: 0,
     smile: 0,
-    hands: { L: restHandWorld("L", root, facing, scale), R: restHandWorld("R", root, facing, scale) },
+    hands,
     grip: { L: 0, R: 0 },
     spread: { L: 0, R: 0 },
     fingers: { L: 0, R: 0 },
     fingerAngle: { L: 0, R: 0 },
-    armBend: { L: -1, R: 1 },
+    elbow,
     behind: { L: false, R: false },
     feet: { L: restFootWorld("L", root, facing, scale), R: restFootWorld("R", root, facing, scale) },
     footAngle: { L: facing >= 0 ? 0 : Math.PI, R: facing >= 0 ? 0 : Math.PI },
@@ -131,7 +142,7 @@ export function clonePose(p: Pose): Pose {
     spread: { ...p.spread },
     fingers: { ...p.fingers },
     fingerAngle: { ...p.fingerAngle },
-    armBend: { ...p.armBend },
+    elbow: { L: { ...p.elbow.L }, R: { ...p.elbow.R } },
     behind: { ...p.behind },
     feet: { L: { ...p.feet.L }, R: { ...p.feet.R } },
     footAngle: { ...p.footAngle },

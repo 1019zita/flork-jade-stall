@@ -50,17 +50,20 @@ const TYPE_FINGERS = 1.1;
 const FINGERTIP: Vec2 = { x: 2.4, y: 5.8 };
 /** 没按下去的那只手，指尖离键帽多高。 */
 const HOVER = 2.2;
-/** 两只手各管键盘的哪一段：近侧手（R）管屏幕上左边那半，远侧手（L）从胸前伸出来管右边那半。 */
-const KEY_SPAN: Record<Side, readonly [number, number]> = { R: [0.2, 0.46], L: [0.64, 0.88] };
-/** 回车键：键盘挨着镜头的那一头。 */
-const ENTER = { t: 0.1, k: 0.62 };
+/**
+ * 两只手各管键盘的哪一段（屏幕上从左到右）：远侧手（L）从胸后面伸出来，肩膀靠左，管左边那半；近侧手（R）管右边那半。
+ * 这样两条胳膊是平行的，肘弯得一样舒服；反过来就一条折得死紧、一条绷得笔直，还叠在一起。
+ */
+const KEY_SPAN: Record<Side, readonly [number, number]> = { L: [0.14, 0.4], R: [0.6, 0.86] };
+/** 回车键：在键盘右头。 */
+const ENTER = { t: 0.93, k: 0.5 };
 /** 手换键要快、不能冲过头：画面在换键之后 1/24 秒换格，那时指尖得已经停在键上。 */
 const KEY_SPRING = { f: 15, z: 0.7, r: 0 };
 
 const other = (side: Side): Side => (side === "L" ? "R" : "L");
 
 /** 伸手够杯子时，椅子往桌边滑这么多。 */
-const SCOOT = 12;
+const SCOOT = 17;
 /** 敲键盘时平常的前倾。 */
 const TYPE_LEAN = 0.08;
 /** 再多往前倾一弧度，肩膀就往键盘挪这么多：椅子退后同样的距离，手臂伸着的样子不变。 */
@@ -69,8 +72,8 @@ const LEAN_ROLL = 30;
 /** 搭在键盘上的两只手：各自停在哪个键上、按下去没有。手的目标一直从这里读。 */
 class Typist {
   private readonly keys: Record<Side, { t: number; k: number; lift: number }> = {
-    L: { t: 0.76, k: 0.5, lift: HOVER },
-    R: { t: 0.33, k: 0.5, lift: HOVER },
+    L: { t: 0.27, k: 0.5, lift: HOVER },
+    R: { t: 0.73, k: 0.5, lift: HOVER },
   };
   private last: Side = "L";
 
@@ -338,7 +341,7 @@ function* wearGlasses(ctx: OfficeContext): Generator<Wait, boolean, number> {
   lib.holdLocal(ctx, "R", { x: 46, y: -48 }, SPRING.reach);
   yield 0.45;
   // 举到脸边，折页对上折页，松手就戴好了。
-  stage.chairRoll = 7;
+  stage.chairRoll = 12;
   const hinge = (): Vec2 => Glasses.hinge(motor.geometry.head);
   motor.lookAt(null);
   motor.override("eyeOpen", 0);
@@ -401,14 +404,22 @@ export function* takeGlassesOff(ctx: OfficeContext): Script {
   }
 }
 
-/** 凑近看的时候托着下巴的手（身体局部）：在嘴尖底下，不挡镜片。 */
-const CHIN: Vec2 = { x: 37, y: -43 };
+/** 凑近看的时候握着拳支着下巴：拳头顶在嘴尖底下（不挡镜片），前臂竖着，胳膊肘正好支在桌面上。 */
+function propChin(ctx: OfficeContext): void {
+  const { motor } = ctx;
+  const at = (): Vec2 => {
+    const { snout, upperLip } = motor.geometry.head;
+    return { x: snout.x + 1.2, y: upperLip.y + 1.8 };
+  };
+  motor.override("gripR", 1);
+  motor.setHandGoal("R", { kind: "world", at }, SPRING.hold);
+}
 
 /** 戴着眼镜凑到屏幕跟前、皱着眉一行行找；眼镜滑下来就顶回去。 */
 function* peer(ctx: OfficeContext, seconds: number): Script {
   const { motor, stage, speech, rng } = ctx;
   const { glasses } = stage;
-  stage.chairRoll = 8;
+  stage.chairRoll = 13;
   lib.expr(ctx, "focus");
   motor.override("lean", 0.36);
   motor.override("headTilt", -0.12);
@@ -416,7 +427,7 @@ function* peer(ctx: OfficeContext, seconds: number): Script {
   motor.override("lid", 0.8);
   motor.override("eyeSize", 0.82);
   motor.override("smile", -0.55);
-  lib.holdLocal(ctx, "R", CHIN, SPRING.hold);
+  propChin(ctx);
   const start = stage.time;
   const end = start + seconds;
   let pushAt = start + seconds * rng.range(0.45, 0.6);
@@ -431,12 +442,13 @@ function* peer(ctx: OfficeContext, seconds: number): Script {
     yield 0.5;
     if (stage.time >= pushAt) {
       pushAt = Number.POSITIVE_INFINITY;
+      motor.override("gripR", null);
       yield* lib.reach(ctx, "R", () => glasses.bridge(motor.geometry.head), { spring: SPRING.gesture, tolerance: 1.6, speed: 40, timeout: 0.9 });
       glasses.pushUp();
       glasses.glint = 1;
       motor.kick("headTilt", -0.5);
       yield 0.22;
-      lib.holdLocal(ctx, "R", CHIN, SPRING.hold);
+      propChin(ctx);
       if (rng.chance(0.7)) speech.say({ text: rng.chance(0.5) ? "…?" : "hmm…" }, 1.6);
     }
   }
@@ -474,9 +486,9 @@ export function* debug(ctx: OfficeContext): Script {
 // ---------------------------------------------------------------------------
 
 /** 端着杯子走路时，拿杯子的手停在身前哪儿（身体局部）。 */
-const CARRY: Vec2 = { x: 36, y: -34 };
+const CARRY: Vec2 = { x: 41, y: -33 };
 /** 靠在椅背上、两口之间歇着的时候：端在胸前，不碰桌边的东西。 */
-const CRADLE: Vec2 = { x: 38, y: -47 };
+const CRADLE: Vec2 = { x: 45, y: -42 };
 
 /**
  * 伸手拿起桌上的杯子（滑近一点才够得着）。从这时起杯子就归这只手：中途被戳、被拎起来也一直端着，
@@ -655,9 +667,8 @@ const SLEEP_SQUASH = 0.05;
 const SLUMP = 0.8;
 /** 睡着时的呼吸比平常深这么多，也跟着慢下来。 */
 const SLEEP_BREATH = 1.6;
-/** 趴着时远侧的手软塌塌摊在键盘上（手腕的世界坐标、手指耷拉的方向）；近侧的手从桌沿垂下去（身体局部），整条被桌子挡住。 */
+/** 趴着时远侧的手软塌塌摊在键盘上（手腕的世界坐标、手指耷拉的方向）；近侧的手不使劲，从肩膀垂到桌沿底下。 */
 const SPRAWL = { wrist: { x: 188.5, y: 143.8 }, fingers: 0.75 } as const;
-const HANG: Vec2 = { x: 33, y: -2 };
 
 /** 困得不行：打哈欠、点头，往前一趴睡着了。睡够了（或者睡了 `seconds` 秒）醒来，卡住的 bug 说不定有了思路。 */
 export function* nap(ctx: OfficeContext, seconds = 180): Script {
@@ -695,13 +706,13 @@ export function* nap(ctx: OfficeContext, seconds = 180): Script {
       yield 0.5;
     }
     // 撑不住了，往前一趴：脸搁在键盘上，下巴的描边正好挨着桌面。
-    stage.chairRoll = 2;
+    stage.chairRoll = 7;
     motor.override("eyeOpen", 0);
     motor.override("eyeCurve", -0.25);
     motor.override("tuck", 1);
     motor.aimFingers("L", SPRAWL.fingers);
     motor.setHandGoal("L", { kind: "world", at: () => add(SPRAWL.wrist, stage.shake) }, SPRING.reach);
-    lib.holdLocal(ctx, "R", HANG, SPRING.reach);
+    motor.releaseHand("R");
     motor.override("headTilt", SLEEP_TILT);
     motor.override("squash", SLEEP_SQUASH);
     motor.lookAt({ x: 190, y: 150 });
@@ -763,7 +774,7 @@ export function* ship(ctx: OfficeContext): Script {
     lib.expr(ctx, "smug");
     motor.override("lean", -0.04);
     motor.aimFingers("R", -0.6);
-    lib.holdLocal(ctx, "R", { x: 38, y: -84 }, SPRING.gesture);
+    lib.holdLocal(ctx, "R", { x: 41, y: -74 }, SPRING.gesture);
     yield 0.55;
     motor.override("lean", 0.12);
     motor.aimFingers("R", TYPE_FINGERS);
@@ -772,7 +783,7 @@ export function* ship(ctx: OfficeContext): Script {
     yield 0.13;
     motor.kick("squash", 2.6);
     stage.pops.word(rng, true);
-    stage.jolt(182, 0.3);
+    stage.jolt(typist.wrist("R").x, 0.3);
     yield 0.4;
     stage.work.ship();
     motor.clearOverrides();
@@ -784,7 +795,7 @@ export function* ship(ctx: OfficeContext): Script {
     stage.chairRoll = -4;
     motor.override("lean", -0.2);
     lib.holdLocal(ctx, "L", { x: -38, y: -76 }, SPRING.gesture);
-    lib.holdLocal(ctx, "R", { x: 42, y: -78 }, SPRING.gesture);
+    lib.holdLocal(ctx, "R", { x: 42, y: -73 }, SPRING.gesture);
     yield 1;
     motor.releaseHand("L");
     motor.releaseHand("R");

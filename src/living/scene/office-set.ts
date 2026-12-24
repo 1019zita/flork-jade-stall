@@ -42,10 +42,10 @@ export interface ChairPose {
 }
 
 /**
- * 家的位置就是敲键盘的距离：再近，近侧那条手臂的肩膀离键盘只剩几个单位，软管手臂缩不了那么短，手指落不到键上；
- * 再远，从胸前伸出来的远侧手臂又够不着右边的键。
+ * 家的位置就是敲键盘的距离：两条胳膊差不多平行地伸向键盘，肘弯成舒舒服服的一个角，正好悬在桌沿上面一点。
+ * 再近，胳膊折得太紧、肘掉到桌沿底下；再远，就得伸直了去够。
  */
-export const CHAIR_HOME: ChairPose = { x: -37, z: 19.5, psi: deg(5), recline: 0.06 };
+export const CHAIR_HOME: ChairPose = { x: -42, z: 19.5, psi: deg(5), recline: 0.06 };
 /** 坐下时身体底边中点落在座面中心往前这么远处。 */
 const SIT_FORWARD = 6;
 

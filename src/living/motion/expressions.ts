@@ -229,16 +229,16 @@ export const SHEET_EXPRESSIONS: readonly ExpressionId[] = [
 /** 手势的局部手目标（面朝 +x）；`null` 表示该手保持休息位。 */
 export const GESTURES: Record<Gesture, { L: { x: number; y: number } | null; R: { x: number; y: number } | null }> = {
   rest: { L: null, R: null },
-  // 右肩紧贴嘴尖下方：手放在嘴尖前一点，软管压成小 U 形才够得着。
+  // 右肩紧贴嘴尖下方：手放在嘴尖前一点，胳膊肘折到底、垂在身前。
   chin: { L: null, R: { x: 35, y: -55 } },
-  // 两肩相距 52、臂长 34/32：交叉点只能在胸前，手才真的越过中线。
-  crossed: { L: { x: 6, y: -36 }, R: { x: -3, y: -34 } },
+  // 两肩相距 52、臂长 34/32：交叉点只能在胸前，手才真的越过中线；再往前伸手臂就绷直了。
+  crossed: { L: { x: 4, y: -36.5 }, R: { x: 0, y: -33 } },
   hips: { L: { x: -27.5, y: -21 }, R: { x: 29.5, y: -20 } },
-  up: { L: { x: -44, y: -80 }, R: { x: 46, y: -78 } },
+  up: { L: { x: -41, y: -75 }, R: { x: 43, y: -73 } },
   // 双手能会合的最低处约在肩线下 18：两手在胸前合拢。
   clasp: { L: { x: -2, y: -31 }, R: { x: 4, y: -31 } },
   explain: { L: null, R: { x: 52, y: -50 } },
-  limp: { L: { x: -34, y: -8 }, R: { x: 36, y: -10 } },
+  limp: { L: { x: -31, y: -15 }, R: { x: 32.5, y: -16 } },
   shrug: { L: { x: -46, y: -52 }, R: { x: 48, y: -50 } },
   cover: { L: { x: 6, y: -58 }, R: { x: 24, y: -60 } },
 };

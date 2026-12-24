@@ -37,8 +37,12 @@ export type StallContext = ActorContext<StallScene>;
 const CUT_STANCE_X = 138;
 /** 新原石在桌下货架上的位置（伸手到桌布后面去拿）。 */
 const SHELF_STONE: Vec2 = { x: 156, y: LAYOUT.shelfY - 2 };
-/** 拿着小工具走路时手的位置（局部）：举在胸前，手臂是放松的弧线。 */
-const CARRY: Vec2 = { x: 40, y: -42 };
+/** 拿着小工具走路时手的位置（局部）：端在胸前，上臂垂着、前臂往前。 */
+const CARRY: Vec2 = { x: 44, y: -41 };
+/** 站在离桌上的东西多远处伸手去拿：手落在肩膀斜前方，肘弯着就够到了（贴着站，手就得折回自己肩膀底下）。 */
+const PICK_STANCE = 44;
+/** 端着石头、成品走路时手的位置（局部）：比小工具高一点，不磕着桌沿。 */
+const HOLD_STONE: Vec2 = { x: 45, y: -51 };
 /** 加工中的成品坯放在这里（切石机收起后的空位）。 */
 const PRODUCT_SPOT: Vec2 = { x: 150, y: 178 };
 /** 工具跟随路径时的弹簧：比持物更硬，笔尖不拖后腿。 */
@@ -160,7 +164,7 @@ function* drop(ctx: StallContext, side: "L" | "R", prop: Prop): Script {
 function* takeTool(ctx: StallContext, tool: Prop): Check {
   if (tool.heldBy(ctx.motor, "R")) return true;
   if (tool.held || tool.stowed) return false;
-  yield* walkTo(ctx, tool.rest.x - 30);
+  yield* walkTo(ctx, tool.rest.x - PICK_STANCE);
   ctx.motor.lookAt(tool.pos);
   return yield* grab(ctx, "R", tool);
 }
@@ -170,7 +174,7 @@ function* returnTool(ctx: StallContext, tool: Prop): Script {
   if (!tool.heldBy(ctx.motor, "R")) return;
   tool.aimAt = null;
   holdLocal(ctx, "R", CARRY);
-  yield* walkTo(ctx, tool.rest.x - 30);
+  yield* walkTo(ctx, tool.rest.x - PICK_STANCE);
   yield* place(ctx, "R", tool);
   ctx.motor.releaseHand("R");
 }
@@ -289,7 +293,7 @@ function* withSpray(ctx: StallContext, target: () => Vec2, onWet: () => void, bu
     onWet();
     return;
   }
-  holdLocal(ctx, "R", { x: 38, y: -44 });
+  holdLocal(ctx, "R", CARRY);
   yield* walkTo(ctx, target().x - 50);
   yield* sprayAt(ctx, target, bursts, onWet);
   yield* returnTool(ctx, bottle);
@@ -316,7 +320,7 @@ function* traceWithMarker(ctx: StallContext, at: (t: number) => Vec2, seconds: n
 function* withMarker(ctx: StallContext, standX: number, at: (t: number) => Vec2, seconds: number, progress: (t: number) => void): Script {
   const pen = ctx.stage.props.marker;
   if (!(yield* takeTool(ctx, pen))) return;
-  holdLocal(ctx, "R", { x: 40, y: -44 });
+  holdLocal(ctx, "R", CARRY);
   yield* walkTo(ctx, standX);
   yield* traceWithMarker(ctx, at, seconds, progress);
   yield* returnTool(ctx, pen);
@@ -690,7 +694,7 @@ function* settleCut(ctx: StallContext, main: JadePiece | null = ctx.stage.stone,
     yield* walkTo(ctx, CUT_STANCE_X);
     if (!(yield* pickUp(ctx, piece, 5))) continue;
     piece.turnGoal = 1;
-    holdLocal(ctx, "R", { x: 40, y: -52 });
+    holdLocal(ctx, "R", HOLD_STONE);
     yield* walkTo(ctx, slot.x - 42);
     yield* setDown(ctx, piece, slot, 0, 6);
     motor.releaseHand("R");
@@ -766,7 +770,7 @@ function* seatForCut(ctx: StallContext, stone: JadePiece, plan: CutPlan): Check 
   const cutter = scene.props.cutter;
   yield* walkTo(ctx, baseOf(stone).x - 44);
   if (!(yield* pickUp(ctx, stone, 7))) return false;
-  holdLocal(ctx, "R", { x: 40, y: -52 });
+  holdLocal(ctx, "R", HOLD_STONE);
   yield* walkTo(ctx, CUT_STANCE_X);
   const blade = cutter.point("blade");
   const floor = cutter.toWorld(cutter.spec.points.seat ?? cutter.grip).y;
@@ -1325,7 +1329,7 @@ function* showcase(ctx: StallContext): Script {
     crouch(ctx, null);
     holdLocal(ctx, "R", { x: 30, y: -66 }, SPRING.hold, "over");
     yield* until(() => scene.handOver.R, 1.8);
-    yield* walkTo(ctx, LAYOUT.trayShow.x - 22);
+    yield* walkTo(ctx, LAYOUT.trayShow.x - 38);
     tray.rest = { ...LAYOUT.trayShow };
     crouch(ctx, 6);
     yield* place(ctx, "R", tray);
@@ -1335,8 +1339,8 @@ function* showcase(ctx: StallContext): Script {
   if (product.seated?.on !== tray) {
     yield* walkTo(ctx, baseOf(product).x - 42);
     if (!(yield* pickUp(ctx, product, 6))) return;
-    holdLocal(ctx, "R", { x: 38, y: -54 });
-    yield* walkTo(ctx, tray.point("seat").x - 34);
+    holdLocal(ctx, "R", HOLD_STONE);
+    yield* walkTo(ctx, tray.point("seat").x - PICK_STANCE);
     const seat = tray.point("seat");
     yield* setDown(ctx, product, seat, 0, 6);
     product.seated = { on: tray, at: { ...(tray.spec.points.seat ?? { x: 14, y: -3 }) } };
@@ -1475,11 +1479,11 @@ export function* restock(ctx: StallContext): Script {
       crouch(ctx, 7);
       if (yield* grab(ctx, "R", tray)) {
         crouch(ctx, null);
-        holdLocal(ctx, "R", { x: 30, y: -60 });
+        holdLocal(ctx, "R", { x: 36, y: -62 });
         yield 0.5;
         yield* walkTo(ctx, tray.spec.home.x - 26);
         tray.rest = { ...tray.spec.home };
-        holdLocal(ctx, "R", { x: 30, y: -60 }, SPRING.hold, "under");
+        holdLocal(ctx, "R", { x: 36, y: -62 }, SPRING.hold, "under");
         yield* until(() => !scene.handOver.R, 1.6);
         crouch(ctx, 12);
         yield* drop(ctx, "R", tray);
@@ -1560,7 +1564,7 @@ function* backOnTray(ctx: StallContext, piece: JadePiece): Script {
   holdLocal(ctx, "R", CARRY);
   // 在桌子跟前干活都朝着桌子右边（右手伸向桌面）。
   ctx.motor.lockFacing(1);
-  yield* walkTo(ctx, tray.point("seat").x - 34);
+  yield* walkTo(ctx, tray.point("seat").x - PICK_STANCE);
   yield* setDown(ctx, piece, tray.point("seat"), 0, 6);
   piece.seated = { on: tray, at: { ...(tray.spec.points.seat ?? { x: 14, y: -3 }) } };
   ctx.motor.releaseHand("R");
@@ -1625,7 +1629,7 @@ export function* serveBuyer(ctx: StallContext, deal: Deal): Script {
       yield* backOnTray(ctx, piece);
       return;
     }
-    // 6) 他接走了：松手、空手收回到胸前（离肩约 0.6 臂长；收得太近软管会弯成 U 形绕在嘴边），开心，走回去。
+    // 6) 他接走了：松手、空手收回到胸前（离肩约 0.6 臂长；收得太近手臂就折起来了），开心，走回去。
     motor.override("gripR", 0);
     holdLocal(ctx, "R", { x: 44, y: -40 });
     expr(ctx, "happy");
@@ -1656,7 +1660,7 @@ export function* serveBuyer(ctx: StallContext, deal: Deal): Script {
 
 /**
  * 拿着放大镜走路时的手位（局部坐标）：举在肩前、离肩约 0.8 臂长，
- * 手臂是放松的弧线；离肩太近会逼软管弯成 U 形。
+ * 肘只弯着一点；离肩太近胳膊就折起来了。
  */
 const MAGNIFIER_CARRY: Vec2 = { x: 52, y: -44 };
 
@@ -1738,7 +1742,7 @@ export function* examineWithMagnifier(ctx: StallContext): Script {
     motor.lockFacing(1);
     expr(ctx, "curious");
     motor.lookAt(lens.pos);
-    yield* walkTo(ctx, lens.spec.home.x - 25);
+    yield* walkTo(ctx, lens.spec.home.x - PICK_STANCE);
     if (!(yield* grab(ctx, "R", lens))) return;
     holdLocal(ctx, "R", MAGNIFIER_CARRY);
     motor.lookAt(stone.point("center"));
@@ -1774,7 +1778,7 @@ export function* examineWithMagnifier(ctx: StallContext): Script {
     yield 1;
     expr(ctx, "neutral");
     holdLocal(ctx, "R", MAGNIFIER_CARRY);
-    yield* walkTo(ctx, lens.spec.home.x - 25);
+    yield* walkTo(ctx, lens.spec.home.x - PICK_STANCE);
     yield* place(ctx, "R", lens);
     motor.releaseHand("R");
     yield* walkTo(ctx, LAYOUT.homeX);

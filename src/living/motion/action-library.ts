@@ -321,7 +321,8 @@ export function* wave(ctx: ActorContext, toward: Point): Script {
     motor.override("spreadR", 1);
     speech.say({ text: "hi!" }, 1.6);
     for (let i = 0; i < 5; i += 1) {
-      holdLocal(ctx, "R", { x: i % 2 === 0 ? 46 : 32, y: -84 }, SPRING.gesture);
+      // 上臂抬着，前臂绕着肘左右摆。
+      holdLocal(ctx, "R", i % 2 === 0 ? { x: 49, y: -66 } : { x: 39, y: -71 }, SPRING.gesture);
       yield 0.22;
     }
     motor.releaseHand("R");

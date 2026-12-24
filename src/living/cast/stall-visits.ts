@@ -22,7 +22,7 @@ const TAKE_TRIES = 3;
 const WALK_SPEED = 44;
 /** 接过来以后拿在哪（身体局部坐标，面朝 +x）：举到脸前一臂远端详；走的时候收到胸前。吻部在 (32, -55)。 */
 const LOOK_HOLD = { x: 50, y: -50 };
-const CARRY_HOLD = { x: 40, y: -40 };
+const CARRY_HOLD = { x: 44, y: -40 };
 
 /** 摊位的哪几头站得下买主：只有全屏才有（旧的摊位小窗里没有地方让人走进来）。 */
 function roomyEnds(scene: StallScene): (-1 | 1)[] {

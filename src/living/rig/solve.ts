@@ -1,6 +1,7 @@
-import { clamp01, emptyBounds, extendBounds, mix, pointInPolygon, wrapAngle, type Bounds, type Vec2 } from "../core/math";
+import { clamp01, emptyBounds, extendBounds, mix, wrapAngle, type Bounds, type Vec2 } from "../core/math";
 import { BodyDeformer, buildBodyContour } from "./body";
 import { ARMS, BODY_HEIGHT, EYES, LEGS, SIDES, TUCKED_SHOULDER_L, type Side } from "./flork-model";
+import { solveArm } from "./arm";
 import { footStroke, handProngs, solveHose, type Segment } from "./limbs";
 import type { Pose } from "./pose";
 
@@ -13,14 +14,17 @@ export interface LimbGeometry {
   /** 肢体中心线（世界坐标）。 */
   points: Vec2[];
   root: Vec2;
+  /** 肘、膝：骨头的交点。 */
+  joint: Vec2;
   end: Vec2;
   endAngle: number;
   reached: boolean;
   /** 手指或脚掌线段。 */
   tips: Segment[];
   /**
-   * 肢体是否压在身体前面（手伸到胸前、抱臂、托腮时为真）。从胸前伸出来的远侧手臂（Pose.tuck）、
-   * 抱着后脑勺的手臂（Pose.behind）总在身体后面。
+   * 肢体是否画在身体前面。手臂平常都在前面，和身体叠着多少都一样（以前叠得够多才换到前面，
+   * 手臂在身体边上晃的时候就一会儿露、一会儿藏）；从胸前伸出来的远侧手臂（Pose.tuck）、
+   * 抱着后脑勺的手臂（Pose.behind）在身体后面，腿也在后面。
    */
   front: boolean;
 }
@@ -81,9 +85,18 @@ const HEAD_TOP_REST: Vec2 = { x: 9, y: -BODY_HEIGHT };
 const SNOUT_REST: Vec2 = { x: 31.7, y: -61 };
 /** 头部仿射变换取样的三个点：都在颈部以上的刚体里。 */
 const BASIS_REST: readonly [Vec2, Vec2, Vec2] = [{ x: 0, y: -60 }, { x: 10, y: -60 }, { x: 0, y: -70 }];
+/** 远侧肩膀往胸前挪得比这还少就当没挪。 */
+export const TUCK_MIN = 0.02;
 const BRACED_SHOULDERS = { L: { x: -26, y: -30 }, R: { x: 12, y: -30 } };
 
 const sign = (v: number): number => (v >= 0 ? 1 : -1);
+
+/** 肩膀现在长在身体的哪儿（母版静止坐标）：扶着膝盖弯腰时、从胸前伸手时会挪地方。 */
+export function shoulderAnchor(side: Side, pose: Pose): Vec2 {
+  const { shoulder } = ARMS[side];
+  const at = pose.brace > 0.001 ? mix(shoulder, BRACED_SHOULDERS[side], clamp01(pose.brace)) : shoulder;
+  return side === "L" && pose.tuck > TUCK_MIN ? mix(at, TUCKED_SHOULDER_L, clamp01(pose.tuck)) : at;
+}
 
 /**
  * 纯函数：姿态向量 → 世界几何。没有任何隐藏状态，同一姿态永远得到同一几何，
@@ -146,31 +159,26 @@ export function solveCharacter(pose: Pose, deformer = new BodyDeformer()): Chara
     }
   });
 
-  // --- 四肢：肩/髋锚点随身体形变移动，末端由软管求解器精确到达。
+  // --- 四肢：肩/髋锚点随身体形变移动，手（solveArm）和脚（solveHose）精确落在各自的目标上。
   const shoulders = {} as Record<Side, Vec2>;
   const hips = {} as Record<Side, Vec2>;
   const arms = {} as Record<Side, LimbGeometry>;
   const legs = {} as Record<Side, LimbGeometry>;
   for (const side of SIDES) {
-    let anchor = pose.brace > 0.001
-      ? mix(ARMS[side].shoulder, BRACED_SHOULDERS[side], clamp01(pose.brace))
-      : ARMS[side].shoulder;
-    const tucked = side === "L" && pose.tuck > 0.02;
-    if (tucked) anchor = mix(anchor, TUCKED_SHOULDER_L, clamp01(pose.tuck));
-    const shoulder = toWorld(deformer.map(anchor));
+    const tucked = side === "L" && pose.tuck > TUCK_MIN;
+    const shoulder = toWorld(deformer.map(shoulderAnchor(side, pose)));
     shoulders[side] = shoulder;
-    const arm = solveHose(shoulder, pose.hands[side], ARMS[side].length * s, pose.armBend[side]);
-    let inside = 0;
-    for (let i = 3; i < arm.points.length; i += 1) if (pointInPolygon(arm.points[i], contour)) inside += 1;
+    const arm = solveArm(shoulder, pose.hands[side], ARMS[side].length * s, pose.elbow[side]);
     const turn = clamp01(pose.fingers[side]) * wrapAngle(pose.fingerAngle[side] - arm.endAngle);
     arms[side] = {
       points: arm.points,
       root: shoulder,
+      joint: arm.elbow,
       end: arm.end,
       endAngle: arm.endAngle,
       reached: arm.reached,
       tips: handProngs(arm.end, arm.endAngle + turn, pose.grip[side], pose.spread[side], s, mirror),
-      front: !tucked && !pose.behind[side] && inside >= 3,
+      front: !tucked && !pose.behind[side],
     };
 
     const hip = toWorld(deformer.map(LEGS[side].hip));
@@ -179,6 +187,7 @@ export function solveCharacter(pose: Pose, deformer = new BodyDeformer()): Chara
     legs[side] = {
       points: leg.points,
       root: hip,
+      joint: leg.points[leg.points.length >> 1],
       end: leg.end,
       endAngle: leg.endAngle,
       reached: leg.reached,

@@ -1,12 +1,12 @@
 import { angleOf, clamp, dot, lerp, mix, perp, sub, wrapAngle, type Vec2 } from "../core/math";
 
-/** 软管（rubber hose）四肢的解。 */
+/** 软管（rubber hose）的解。腿用它；手臂是有肘的两段骨头，见 ./arm.ts。 */
 export interface HoseSolution {
-  /** 从根（肩/髋）到末端（手/脚）的采样点，世界坐标。 */
+  /** 从根（髋）到末端（脚）的采样点，世界坐标。 */
   points: Vec2[];
-  /** 实际末端。目标可达时与目标完全重合（道具接触由此保证）。 */
+  /** 实际末端。目标可达时与目标完全重合（脚踩在哪就是哪）。 */
   end: Vec2;
-  /** 末端行进方向（弧度），手指/脚掌据此朝向。 */
+  /** 末端行进方向（弧度）。 */
   endAngle: number;
   /** 目标是否在可达范围内。 */
   reached: boolean;
@@ -26,8 +26,7 @@ const MIN_SQUASH = 0.45;
 /**
  * 定长圆弧软管求解：给定根点、目标、长度和弯曲侧，返回长度恒定的圆弧。
  *
- * 与“上臂 + 前臂两段旋转”相比：没有肘部折角（旧 SVG 方案的三角阴影问题），
- * 弧长等于肢体长度（不会忽长忽短），目标可达时末端严格等于目标（手不会脱离道具）。
+ * 腿短，一段圆弧就够像：没有折角，弧长等于肢体长度（不会忽长忽短），目标可达时末端严格等于目标。
  * 唯一例外：目标近到半圆都嫌长时，软管按需压缩而不是卷成圈。
  */
 export function solveHose(
@@ -99,7 +98,7 @@ export function solveHose(
 
 /**
  * 弯曲侧选择（带滞回）：让软管向 `preferred` 方向鼓起，只有明显偏向另一侧时才翻转，
- * 避免手绕过肩部时弯曲方向来回跳。
+ * 避免脚绕过髋部时弯曲方向来回跳。
  */
 export function chooseBend(previous: number, root: Vec2, target: Vec2, preferred: Vec2): number {
   const dir = sub(target, root);

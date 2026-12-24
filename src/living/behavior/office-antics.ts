@@ -21,6 +21,8 @@ const TRUDGE_PACE = 0.8;
 const HANG_CLEARANCE = 3;
 /** 手里的杯子攥得住多少甩（甩动强度 × 秒），超过就脱手。 */
 const MUG_GRIP = 0.4;
+/** 刚拎起来这么久（秒）以内不算甩杯子：从椅子上被拽起来，身子总要猛晃一下，轻轻拎也一样。 */
+const MUG_LIFT = 0.15;
 /** 杯子脱手时至少飞这么快（世界单位 / 秒）。 */
 const MUG_FLING = 260;
 
@@ -70,7 +72,7 @@ export class OfficeAntics implements Antics {
     const { motor, effects } = this.ctx;
     effects.emitSwingLitter(dt, motor, OFFICE_SUPPLIES);
     const swing = swingIntensity(motor);
-    this.slipping = Math.max(0, this.slipping + (swing > 0 ? swing : -1) * dt);
+    this.slipping = motor.heldSeconds < MUG_LIFT ? 0 : Math.max(0, this.slipping + (swing > 0 ? swing : -1) * dt);
     if (this.slipping > MUG_GRIP) this.dropMug();
     this.grace = swing > 0 ? SWING_GRACE : Math.max(0, this.grace - dt);
     this.shaken = this.grace > 0 ? this.shaken + dt : Math.max(0, this.shaken - dt * 2);

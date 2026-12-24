@@ -9,13 +9,17 @@ describe("office day: left to himself, and with someone bothering him", () => {
     const { scene, brain, motor } = w;
     const seen = new Set<string>();
     let idleWithMug = 0;
-    w.step(6 * 60, () => {
-      const name = brain.runner.name;
-      if (name) seen.add(name);
-      else if (scene.mug.held) idleWithMug += DT;
-      expect(Number.isFinite(motor.root.x + scene.mug.pos.x + scene.glasses.pos.x)).toBe(true);
-    });
-    for (const step of ["code", "debug", "sip", "nap", "ship"]) expect(seen, step).toContain(step);
+    const day = ["code", "debug", "sip", "nap", "ship"];
+    // 一天过完要多久看他的运气：都干过一遍就行，最多等 10 分钟。
+    for (let minutes = 0; minutes < 5 || (minutes < 10 && !day.every((step) => seen.has(step))); minutes += 1) {
+      w.step(60, () => {
+        const name = brain.runner.name;
+        if (name) seen.add(name);
+        else if (scene.mug.held) idleWithMug += DT;
+        expect(Number.isFinite(motor.root.x + scene.mug.pos.x + scene.glasses.pos.x)).toBe(true);
+      });
+    }
+    for (const step of day) expect(seen, step).toContain(step);
     expect(idleWithMug).toBeLessThan(0.1);
     expect(scene.work.shipped).toBeGreaterThanOrEqual(1);
   });

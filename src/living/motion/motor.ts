@@ -1,12 +1,14 @@
 import { Dyn1, Dyn2, SPRING, type SpringSpec } from "../core/dynamics";
-import { add, approach, clamp, cross, distance, mix, rotate, smoothstep, sub, wrapAngle, type Vec2 } from "../core/math";
+import { add, approach, clamp, cross, distance, mix, pointInPolygon, rotate, smoothstep, sub, wrapAngle, type Vec2 } from "../core/math";
 import { noise1, Rng } from "../core/random";
 import { BodyDeformer, buildBodyContour, NEUTRAL_SHAPE } from "../rig/body";
 import { ARMS, BODY_HEIGHT, GROUND_OFFSET, LEGS, NECK_HEIGHT, SIDES, TUCKED_SHOULDER_L, type Side } from "../rig/flork-model";
+import { ELBOW_TURN, elbowDirection, turnElbow } from "../rig/arm";
 import { chooseBend } from "../rig/limbs";
-import { restPose, type Pose } from "../rig/pose";
-import { solveCharacter, type CharacterGeometry } from "../rig/solve";
+import { outwardOf, restPose, type Pose } from "../rig/pose";
+import { shoulderAnchor, solveCharacter, TUCK_MIN, type CharacterGeometry } from "../rig/solve";
 import { EXPRESSIONS, GESTURES, MARK_IDS, type Expression, type ExpressionId, type MarkId } from "./expressions";
+import { LimpArm } from "./limp-arm";
 
 /** 由弹簧驱动的标量通道。 */
 export type Channel =
@@ -40,7 +42,7 @@ const CHANNEL_SPRING: Record<Channel, SpringSpec> = {
   squash: SPRING.squash,
   lean: SPRING.body,
   brace: SPRING.hold,
-  // 比手慢一点：手从身前收回背后时，手臂一直画在身体后面，收到位了才算完。
+  // 肩膀在胸口和背后之间滑的时候，手臂画在身体后面（见 settleLayer）。
   tuck: { f: 1.8, z: 1, r: 0 },
   headTilt: { f: 2.2, z: 0.5, r: 0 },
   lookX: SPRING.eyes,
@@ -72,7 +74,7 @@ const CHANNEL_SPRING: Record<Channel, SpringSpec> = {
  */
 export type HandLayer = "over" | "under";
 
-/** 手的目标：自动（表情手势或休息位）、世界点（可随时间变化）、或相对身体的局部点。 */
+/** 手的目标：自动（表情手势或休息位）、世界点（可随时间变化）、或相对身体的局部点（见 CharacterMotor.holdPoint）。 */
 export type HandGoal =
   | { kind: "auto" }
   /** `pinned`：目标是固定的世界点（不随任何道具移动）。走路前空手的钉点目标会被放开。 */
@@ -144,6 +146,8 @@ const LEAN_SHOULDERS: Record<Side | "tucked", Vec2[]> = (() => {
   }
   return table;
 })();
+/** 母版静止时的身体轮廓：手的局部目标落在里面，就是手贴着自己身上。 */
+const RESTING_BODY = buildBodyContour(new BodyDeformer(), NEUTRAL_SHAPE).rest;
 /** 坐着的转椅滑起来、停下来时，身子因惯性往反方向晃多少（弧度每秒，每单位每秒的速度变化）。 */
 const ROLL_SWAY = 0.012;
 /** 动作允许的最大弯腰（弧度）。 */
@@ -161,6 +165,22 @@ const HANG_DAMPING = 6;
 /** 吊着的那只手往外上方举的角度（离水平）和伸出去的长短（臂长的几成）。 */
 const HANG_ANGLE = (52 * Math.PI) / 180;
 const HANG_REACH = 0.88;
+/** 被拎着时手臂不全垂直，往外张开这么多（重力方向往外偏的正切）：不然胸前那只贴着身体的轮廓线，两根线糊在一起。 */
+const LIMP_SPLAY = 0.24;
+/** 飞在空中时吓得举起双手乱挥：往头顶外侧使的劲（加速度），方向来回晃这么多弧度。 */
+const FLAIL_PUSH = 1500;
+const FLAIL_SWING = 0.9;
+/** 摔到地上时身子还歪着这么多（弧度）以上：手臂先软着，等人站正了再使劲。 */
+const TUMBLING = 0.6;
+/** 走路时手臂摆多大：同侧的脚离它该在的地方每偏 1 个单位，手往反方向摆这么多。 */
+const ARM_SWING = 0.9;
+/** 手臂和身体叠着不到这么长就算让开了，可以在身前和身后之间换；等这么久（秒）还没让开就不等了。 */
+const LAYER_CLEAR = 2;
+const LAYER_PATIENCE = 0.7;
+/** 从身后换到身前，还要等手放到离垂下的位置这么近：放下来的半路上手臂也会让开一瞬间，接着又从身上划过去。 */
+const LAYER_DOWN = 4;
+/** 让开时最多比自然下垂再往外伸这么多。 */
+const ASIDE_MOST = 16;
 /** 悬空时脚直直垂在胯下，离胯这么多条腿长。 */
 const DANGLE_REACH = 0.96;
 /** 平常的呼吸：压扁量起伏多少、多久一次（秒）。breath 通道是它的倍数：睡着了更深，也更慢。 */
@@ -198,6 +218,10 @@ export class CharacterMotor {
   private readonly handTargets: Record<Side, Vec2>;
   /** 最终目标点（到达判定用）。 */
   private readonly handGoalPoints: Record<Side, Vec2>;
+  /** 手臂在身前和身后之间换，已经等了多久（秒）。 */
+  private readonly layerWait: Record<Side, number> = { L: 0, R: 0 };
+  /** 没使劲的手臂（被拎着、飞在空中时）。 */
+  private readonly limp: Record<Side, LimpArm> = { L: new LimpArm(), R: new LimpArm() };
   /** 够不着时身体向目标弯曲的积分量（弧度，世界方向）。 */
   private reachLean = 0;
   private readonly feet: Record<Side, FootState>;
@@ -572,6 +596,7 @@ export class CharacterMotor {
       foot.air.reset({ x: foot.air.value.x + dx, y: foot.air.value.y }, foot.air.velocity);
       const hand = this.hands[side];
       hand.reset({ x: hand.value.x + dx, y: hand.value.y }, hand.velocity);
+      this.limp[side].shiftX(dx);
       mv(this.handTargets[side]);
       mv(this.handGoalPoints[side]);
       mv(this.pose.feet[side]);
@@ -817,6 +842,8 @@ export class CharacterMotor {
     // 7) 动作覆盖与偏置。
     for (const [c, v] of Object.entries(this.overrides) as Array<[Channel, number]>) target[c] = v;
     for (const [c, v] of Object.entries(this.bias) as Array<[Channel, number]>) target[c] += v;
+    // 手臂到了身体后面，肩膀才往胸口滑。
+    if (!this.pose.behind.L) target.tuck = 0;
 
     // 8) 推进所有弹簧。
     for (const c of Object.keys(this.ch) as Channel[]) this.ch[c].step(dt, target[c]);
@@ -1108,54 +1135,127 @@ export class CharacterMotor {
   }
 
   private autoHandTarget(side: Side): Vec2 {
-    if (this.mode === "held") {
-      // 被拎着：手臂受重力自然下垂，摆动交给 dangle 弹簧（拖得越快甩得越开）。
-      const shoulder = this.geometry.shoulders[side];
-      const out = (side === "L" ? -1 : 1) * this.mirror;
-      return { x: shoulder.x + out * 9 * this.scale, y: shoulder.y + ARMS[side].length * 0.92 * this.scale };
-    }
-    if (this.mode === "air") {
-      // 空中：手臂向上外张并乱挥。
-      const flail = noise1(this.time * 3.1 + (side === "L" ? 0 : 9), 13);
-      const local = side === "L" ? { x: -40 + flail * 8, y: -66 + flail * 10 } : { x: 42 - flail * 8, y: -64 - flail * 10 };
-      return this.localToWorld(local);
-    }
     const gesture = GESTURES[this.expression.gesture ?? "rest"][side];
-    if (gesture) return this.localToWorld(gesture);
-    const rest = this.env.restHand?.(side, this);
-    if (rest) return rest;
-    const r = ARMS[side].restHand;
-    // 自然下垂，带一点随呼吸的摆动。
+    if (gesture) return this.holdPoint(side, gesture);
+    return this.env.restHand?.(side, this) ?? this.hangingHand(side);
+  }
+
+  /**
+   * 从肩膀自然垂下（母版里手和肩的相对位置），带一点随呼吸的摆动；身子怎么弯、怎么仰，手臂都是这样垂着。
+   * 走路时和同侧的腿反着摆。
+   */
+  private hangingHand(side: Side): Vec2 {
+    const { shoulder, restHand } = ARMS[side];
+    const at = this.shoulderNow(side);
     const sway = noise1(this.time * 0.5 + (side === "L" ? 3 : 17), 29) * 1.6;
-    return this.localToWorld({ x: r.x + sway, y: r.y });
+    const stride = this.mode === "ground" && !this.seat && !this.hop ? clamp(Math.abs(this.vel.x) / WALK_SPEED, 0, 1.3) : 0;
+    const swing = stride > 0 ? clamp(this.pose.feet[side].x - this.desiredFoot(side).x, -11, 11) * ARM_SWING * stride : 0;
+    return {
+      x: at.x + (restHand.x - shoulder.x + sway) * this.ch.facing.y * this.scale - swing,
+      y: at.y + (restHand.y - shoulder.y) * this.scale,
+    };
+  }
+
+  /**
+   * 身体局部的一点现在在世界里的哪儿。落在身体里面的是手贴着自己（肚子、领带、后脑勺），跟着身上的那一点走；
+   * 落在外面的是手端着、举着，跟着肩膀走：弯腰、后仰、压扁把肩膀带到哪儿，手就跟到哪儿，
+   * 手臂弯多少、朝哪边一直是摆好的那个样子，不会一弯腰就折死、一后仰就绷直。
+   */
+  private holdPoint(side: Side, local: Vec2): Vec2 {
+    if (pointInPolygon(local, RESTING_BODY)) return this.localToWorld(this.deformer.map(local));
+    const anchor = shoulderAnchor(side, this.pose);
+    const arm = { x: (local.x - anchor.x) * this.ch.facing.y * this.scale, y: (local.y - anchor.y) * this.scale };
+    return add(this.shoulderNow(side), rotate(arm, this.rot));
+  }
+
+  /** 肩膀这一刻的位置：几何是上一步解的，跟着身体这一步的平移和转动挪过来。 */
+  private shoulderNow(side: Side): Vec2 {
+    const { root, rot } = this.pose;
+    return add(this.root, rotate(sub(this.geometry.shoulders[side], root), this.rot - rot));
+  }
+
+  /**
+   * 手臂该画在身前还是身后（`behind`）。和身体叠着的时候换，叠着的那一截会凭空冒出来、或者凭空不见；
+   * 所以先垂到身体外侧，整条手臂都让开了（从胸口伸出来的肩膀也回到背后了）再换。返回换好了没有：没换好就先别去够目标。
+   */
+  private settleLayer(side: Side, behind: boolean, dt: number): boolean {
+    if (this.pose.behind[side] === behind) {
+      this.layerWait[side] = 0;
+      return true;
+    }
+    this.layerWait[side] += dt;
+    if (side === "L" && this.ch.tuck.y > TUCK_MIN) return false;
+    const clear = this.overBody(side) <= LAYER_CLEAR * this.scale;
+    const down = behind || this.limp[side].active || distance(this.hands[side].value, this.hangingHand(side)) < LAYER_DOWN * this.scale;
+    if (!(clear && down) && this.layerWait[side] < LAYER_PATIENCE) return false;
+    this.pose.behind[side] = behind;
+    this.layerWait[side] = 0;
+    return true;
+  }
+
+  /** 让到身体外侧：手臂垂着，和身体叠着多长就再往外让出两倍（深弯着腰时，垂着的手臂也贴在后背上）。 */
+  private asideHand(side: Side): Vec2 {
+    const hand = this.hangingHand(side);
+    const more = Math.min(this.overBody(side) * 2, ASIDE_MOST * this.scale);
+    return { x: hand.x + outwardOf(side, this.mirror) * more, y: hand.y };
+  }
+
+  /** 手臂有多长一截和身体叠着。 */
+  private overBody(side: Side): number {
+    const { arms, contour } = this.geometry;
+    const { points } = arms[side];
+    let long = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      if (pointInPolygon(mix(points[i - 1], points[i], 0.5), contour)) long += distance(points[i - 1], points[i]);
+    }
+    return long;
+  }
+
+  /** 手臂软着时受的加速度：平常就是重力；飞在空中还往头顶外侧使劲、来回乱挥。 */
+  private limpPull(side: Side): Vec2 {
+    const out = outwardOf(side, this.mirror);
+    if (this.mode !== "air") return { x: GRAVITY * LIMP_SPLAY * out * Math.cos(this.rot), y: GRAVITY };
+    const swing = noise1(this.time * 3.1 + (side === "L" ? 0 : 9), 13) * FLAIL_SWING;
+    const push = rotate({ x: Math.sin(0.7 + swing) * out * FLAIL_PUSH, y: -Math.cos(0.7 + swing) * FLAIL_PUSH }, this.rot);
+    return { x: push.x, y: push.y + GRAVITY };
   }
 
   private stepHands(dt: number): void {
     const mirror = this.mirror;
     for (const side of SIDES) {
       const goal = this.handGoals[side];
+      const shoulder = this.shoulderNow(side);
+      const length = ARMS[side].length * this.scale;
+      const limp = this.limp[side];
+      if (goal.kind === "auto" && (this.mode !== "ground" || Math.abs(this.rot) > TUMBLING)) {
+        // 双脚离地（或者刚摔下来还没站正）、这只手又没事干：手臂由重力和惯性带着甩。
+        if (!limp.active) limp.start(shoulder, length / 2, mirror, this.hands[side].value, this.hands[side].velocity, this.pose.elbow[side]);
+        limp.step(dt, shoulder, length / 2, mirror, this.limpPull(side));
+        this.hands[side].reset(limp.hand, limp.velocity);
+        this.handGoalPoints[side] = { ...limp.hand };
+        this.handTargets[side] = { ...limp.hand };
+        this.pose.elbow[side] = limp.elbowDir;
+        // 甩着甩着总会离开身体，不急着换到身前。
+        this.settleLayer(side, false, 0);
+        continue;
+      }
+      limp.active = false;
       let target: Vec2;
       if (goal.kind === "world") target = goal.at();
-      else if (goal.kind === "local") target = this.localToWorld(goal.at);
+      else if (goal.kind === "local") target = this.holdPoint(side, goal.at);
       else {
         target = this.autoHandTarget(side);
         this.hands[side].set(this.mode === "ground" ? SPRING.hold : SPRING.dangle);
       }
       this.handGoalPoints[side] = target;
-      const track = this.mode === "ground" && this.env.routeHand ? this.env.routeHand(side, target, this) : target;
+      const behind = (goal.kind === "local" && goal.behind === true) || (side === "L" && (this.overrides.tuck ?? 0) > 0);
+      const next = this.settleLayer(side, behind, dt) ? target : this.asideHand(side);
+      const track = this.mode === "ground" && this.env.routeHand ? this.env.routeHand(side, next, this) : next;
       this.handTargets[side] = track;
       this.hands[side].step(dt, track);
-      const shoulder = this.geometry.shoulders[side];
-      // 软管偏好“肘部朝下、略向身体”：与母版静止姿态一致，举手时肘部自然垂向外下方。
-      // 吊在这只手上、手在身后时反过来，肘部往外撑：手臂先往外、再折上去攥住抓点；不然（尤其甩过几圈、
-      // 弯曲侧被滞回卡在另一边时）手臂会从吻部前面绕上去。
-      const inward = (side === "L" ? 1 : -1) * mirror;
-      const behind = goal.kind === "local" && goal.behind === true;
-      const preferred = rotate(behind || this.hang?.side === side ? { x: -inward, y: 0.25 } : { x: inward * 0.5, y: 1 }, this.rot);
-      // 从身后放下来时，手回到休息位之前手臂一直留在身后，不从身前划过去。
-      const lowering = goal.kind === "auto" && distance(this.hands[side].value, track) > 4 * this.scale;
-      if (behind || !lowering) this.pose.behind[side] = behind;
-      this.pose.armBend[side] = chooseBend(this.pose.armBend[side], shoulder, this.hands[side].value, preferred);
+      const hand = this.hands[side].value;
+      const natural = elbowDirection(shoulder, hand, length, outwardOf(side, mirror), this.rot);
+      this.pose.elbow[side] = turnElbow(this.pose.elbow[side], natural, shoulder, hand, length, ELBOW_TURN * dt);
     }
   }
 
@@ -1173,7 +1273,7 @@ export class CharacterMotor {
   }
 
   /**
-   * 弯腰量 = 让所有正在用的手目标都落进“舒适臂展”（0.5–0.9 臂长）所需的最小附加弯曲。
+   * 弯腰量 = 让所有要够的世界点都落进“舒适臂展”（0.5–0.9 臂长）所需的最小附加弯曲（局部目标跟着肩膀走，弯腰帮不上忙）。
    * 每帧对 [-0.42, 0.42] 做一维搜索（查表，几十次乘加），结果限速逼近：
    * 目标远了马上弯下去，目标近了马上直起来——旧的积分器在目标变近后要好几秒才回正，
    * 期间肩膀压得太低，手反而够不到桌上的东西。
@@ -1181,7 +1281,7 @@ export class CharacterMotor {
   private updateReachLean(dt: number, baseLean: number): void {
     let desired = 0;
     if (this.mode === "ground") {
-      const active = SIDES.filter((side) => this.handGoals[side].kind !== "auto");
+      const active = SIDES.filter((side) => this.handGoals[side].kind === "world");
       if (active.length > 0) {
         let bestCost = Number.POSITIVE_INFINITY;
         for (let k = -REACH_LEAN_MAX; k <= REACH_LEAN_MAX + 1e-9; k += 0.02) {
