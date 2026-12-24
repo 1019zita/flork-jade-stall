@@ -11,25 +11,31 @@ describe("hand-lettered speech balloons", () => {
     const cases = ENTRIES.map(({ content: { sprite, text, piece } }) =>
       sprite ? ICON_BUBBLES[sprite] : text ? WORD_BUBBLES[text] : DETAIL_BUBBLES[piece!],
     );
-    expect(cases).toHaveLength(30);
-    expect(cases).toEqual(tiles);
+    expect(cases).toHaveLength(50);
+    expect(new Set(cases)).toEqual(new Set(tiles));
     for (const { reaction: { bubble } } of Object.values(RESULTS)) {
       expect(bubble.sprite ? ICON_BUBBLES[bubble.sprite] : WORD_BUBBLES[bubble.text!]).toBeDefined();
     }
   });
 
-  it("keeps all crops inside the source image with no neighboring balloon included", () => {
-    const images = import.meta.glob("../../assets/props/bubble_atlas.png", { query: "?inline", import: "default", eager: true });
-    const png = atob(String(Object.values(images)[0]).split(",")[1].slice(0, 48));
-    const header = new DataView(Uint8Array.from(png, (c) => c.charCodeAt(0)).buffer);
-    expect(header.getUint8(25)).toBe(6); // RGBA
-    for (const [index, a] of tiles.entries()) {
-      expect(a.x).toBeGreaterThanOrEqual(0);
-      expect(a.y).toBeGreaterThanOrEqual(0);
-      expect(a.x + a.w).toBeLessThanOrEqual(header.getUint32(16));
-      expect(a.y + a.h).toBeLessThanOrEqual(header.getUint32(20));
-      for (const b of tiles.slice(index + 1)) {
-        expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
+  it("keeps all crops inside their source image with no neighboring balloon included", () => {
+    const images = import.meta.glob(["../../assets/props/bubble_atlas.png", "../../assets/office/office_bubbles.png"], { query: "?inline", import: "default", eager: true });
+    const atlases: Record<string, string> = { bubbleAtlas: "bubble_atlas", officeBubbles: "office_bubbles" };
+    expect(new Set(tiles.map((t) => t.atlas))).toEqual(new Set(Object.keys(atlases)));
+    for (const [atlas, file] of Object.entries(atlases)) {
+      const url = Object.entries(images).find(([path]) => path.includes(file))![1];
+      const png = atob(String(url).split(",")[1].slice(0, 48));
+      const header = new DataView(Uint8Array.from(png, (c) => c.charCodeAt(0)).buffer);
+      expect(header.getUint8(25)).toBe(6); // RGBA
+      const own = tiles.filter((t) => t.atlas === atlas);
+      for (const [index, a] of own.entries()) {
+        expect(a.x).toBeGreaterThanOrEqual(0);
+        expect(a.y).toBeGreaterThanOrEqual(0);
+        expect(a.x + a.w).toBeLessThanOrEqual(header.getUint32(16));
+        expect(a.y + a.h).toBeLessThanOrEqual(header.getUint32(20));
+        for (const b of own.slice(index + 1)) {
+          expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
+        }
       }
     }
   });

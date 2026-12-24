@@ -21,8 +21,8 @@ export interface Routine<Step extends string = string> {
   readonly idleOptions: readonly IdleOption[];
   /** 刚开张时先歇多久（秒）。 */
   openingRest(): number;
-  /** 每个固定步长推进一次（大脑在挑下一道活之前调用）。 */
-  tick(dt: number): void;
+  /** 每个固定步长推进一次（大脑在挑下一道活之前调用）。`quiet`：多久没人理他了（秒）。 */
+  tick(dt: number, quiet: number): void;
   /** 下一道活；null = 眼下没活可干。 */
   next(): Step | null;
   /** 干这道活。 */
@@ -31,6 +31,11 @@ export interface Routine<Step extends string = string> {
   restAfter(step: Step): number | null;
   /** 没活可干时，还要等多久才会有下一道活（秒）；不知道就是 Infinity。 */
   waitLeft(): number;
+  /**
+   * 睡着的活（工位的趴桌睡）：名字 → 光标凑到多近（世界单位）会把他惊醒。
+   * 坐着打盹（"doze"）由大脑管，不用写在这里。
+   */
+  readonly naps?: Readonly<Record<string, number>>;
   /** 开发面板直接触发的动作；不认识的名字返回 null。 */
   performer(name: string): (() => Script) | null;
 }

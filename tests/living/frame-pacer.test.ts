@@ -10,14 +10,17 @@ import { Actor } from "../../src/living/cast/actor";
 import { actorContext } from "../../src/living/motion/action-library";
 import { businessScript, nextBusinessStep, type StallContext } from "../../src/living/motion/jade-actions";
 import { CharacterMotor } from "../../src/living/motion/motor";
+import { SLEEP_FPS, TYPE_FPS } from "../../src/living/motion/office-actions";
 import { Compositor, type Frame, type View } from "../../src/living/render/compositor";
 import { SpriteStore, type Sprite } from "../../src/living/render/images";
+import { OfficePainter } from "../../src/living/render/office-painter";
 import { StallPainter } from "../../src/living/render/stall-painter";
 import { VisualSampler } from "../../src/living/render/visual-signature";
 import { GROUND_OFFSET } from "../../src/living/rig/flork-model";
 import { LIVING_SPRITES } from "../../src/living/scene/assets";
 import { Effects } from "../../src/living/scene/effects";
 import { LAYOUT, StallScene } from "../../src/living/scene/stall-scene";
+import { makeWorld as makeOffice } from "./support/office-world";
 import { explainDistance, RecordingCanvas, recordDistance, type FrameRecord } from "./support/recording-canvas";
 
 const DT = 1 / 120;
@@ -334,6 +337,80 @@ describe("visual signature: what the compositor draws is what the pacer sees", (
     step(1);
     sampler.sample(frame(), VIEW, ctx);
     expect(sampler.urgent).toMatch(/^mark:/);
+  });
+});
+
+describe("cadence: typing and sleeping are drawn like hand-drawn animation, a few frames a second", () => {
+  const ctx = { pointer: false, focus: false, style: "ink", boil: BOIL };
+
+  it("holds only while everyone on stage is on a cadence and nothing needs every frame", () => {
+    const w = makeOffice(3, { autonomy: false, screen: true });
+    const { host, scene, effects } = w;
+    const visual = new VisualSampler(new OfficePainter());
+    const other = new Actor("coworker", new CharacterMotor(scene.visitorEnvironment(), { x: 300, y: 160 }, { seed: 9 }));
+    const look = (o: { pointer?: boolean; visitors?: Actor[] } = {}): { cadence: number | null; urgent: string | null } => {
+      visual.sample({ ...w.frame(), visitors: o.visitors ?? [] }, VIEW, { ...ctx, pointer: o.pointer ?? false });
+      return { cadence: visual.cadence, urgent: visual.urgent };
+    };
+    w.step(1);
+    expect(look().cadence).toBeNull();
+    w.brain.perform("code");
+    w.step(4);
+    expect(host.cadence).toBe(TYPE_FPS);
+    // 蹦出来的小字、头上的漫画标记自己会动，但慢半拍看不出来，不打断节拍。
+    scene.pops.word(new Rng(1), true);
+    host.motor.setMark("sweat", 1);
+    w.step(0.2);
+    expect(look()).toEqual({ cadence: TYPE_FPS, urgent: null });
+    // 来了一个人在正常地走，全都照常画；那个人也按节拍动，就取快的那个。
+    expect(look({ visitors: [other] }).cadence).toBeNull();
+    other.cadence = SLEEP_FPS;
+    expect(look({ visitors: [other] }).cadence).toBe(TYPE_FPS);
+    // 按下鼠标、飞着粒子：逐帧。
+    expect(look({ pointer: true })).toEqual({ cadence: null, urgent: "pointer" });
+    effects.puff({ x: 180, y: 120 }, 1);
+    expect(look()).toEqual({ cadence: null, urgent: "particles" });
+  });
+
+  it.each([
+    { name: "code", fps: TYPE_FPS },
+    { name: "nap", fps: SLEEP_FPS },
+  ])("$name: about $fps frames a second in all, down from 60", ({ name, fps }) => {
+    const w = makeOffice(3, { autonomy: false, screen: true });
+    w.scene.work.fatigue = 0.8;
+    // 一直敲下去：不出 bug、写不完。
+    Object.assign(w.scene.work.ticket, { lines: 400, bugs: [] });
+    w.brain.perform(name);
+    for (let t = 0; w.host.cadence !== fps; t += DT) {
+      expect(t).toBeLessThan(20);
+      w.step(DT);
+    }
+    const visual = new VisualSampler(new OfficePainter());
+    const pacer = new FramePacer();
+    const seconds = 8;
+    let time = 100;
+    let presents = 0;
+    for (let i = 0; i < seconds * 60; i += 1) {
+      w.step(2 * DT);
+      time += 2 * DT;
+      const frame = { ...w.frame(), time };
+      visual.sample(frame, VIEW, ctx);
+      const { cadence } = visual;
+      const d = pacer.decide({
+        now: time,
+        boilFrame: Math.floor(time * BOIL_FPS),
+        urgent: visual.urgent,
+        key: visual.key,
+        values: visual.values,
+        count: visual.count,
+        epsilon: 0.75,
+        cadenceFrame: cadence === null ? null : Math.floor(time * cadence + 1e-6),
+      });
+      if (d.present) presents += 1;
+    }
+    expect(w.host.cadence).toBe(fps);
+    expect(presents / seconds).toBeGreaterThan(fps - 0.6);
+    expect(presents / seconds).toBeLessThan(fps + 1.5);
   });
 });
 

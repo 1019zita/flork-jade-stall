@@ -10,6 +10,7 @@ import { JadePiece } from "../jade/piece";
 import { CharacterMotor } from "../motion/motor";
 import { Compositor, type Frame, type View } from "../render/compositor";
 import { SpriteStore } from "../render/images";
+import { OFFICE_SPRITES } from "../render/office-art";
 import { LIVING_SPRITES } from "../scene/assets";
 import { Effects } from "../scene/effects";
 import type { BubbleSprite, BubbleText } from "../scene/bubble-art";
@@ -18,7 +19,7 @@ import { StallPainter } from "../render/stall-painter";
 
 interface BubbleEntry {
   id: string;
-  group: "A · 手绘图标" | "B · 手写台词" | "C · 玉料特写";
+  group: "A · 手绘图标" | "B · 手写台词" | "C · 玉料特写" | "D · 工位台词";
   title: string;
   note: string;
   content: { sprite?: BubbleSprite; text?: BubbleText; piece?: "cut" | "product" };
@@ -55,6 +56,26 @@ export const ENTRIES: readonly BubbleEntry[] = [
   { id: "#28", group: "B · 手写台词", title: "…sigh", note: "裂料敲解叹气", content: { text: "…sigh" } },
   { id: "#29a", group: "C · 玉料特写", title: "切面放大特写", note: "revealCut", content: { piece: "cut" } },
   { id: "#29b", group: "C · 玉料特写", title: "成品放大特写", note: "showcase", content: { piece: "product" } },
+  { id: "#30", group: "D · 工位台词", title: "bug!?", note: "报错了", content: { text: "bug!?" } },
+  { id: "#31", group: "D · 工位台词", title: "it works!", note: "改对了", content: { text: "it works!" } },
+  { id: "#32", group: "D · 工位台词", title: "ship it!", note: "交工单", content: { text: "ship it!" } },
+  { id: "#33", group: "D · 工位台词", title: "aha!", note: "睡醒有思路", content: { text: "aha!" } },
+  { id: "#34", group: "D · 工位台词", title: "not again…", note: "又没改对", content: { text: "not again…" } },
+  { id: "#35", group: "D · 工位台词", title: "coffee…", note: "端着咖啡回来", content: { text: "coffee…" } },
+  { id: "#36", group: "D · 工位台词", title: "tea time~", note: "端着茶回来", content: { text: "tea time~" } },
+  { id: "#37", group: "D · 工位台词", title: "ahh~", note: "喝了一口", content: { text: "ahh~" } },
+  { id: "#38", group: "D · 工位台词", title: "empty…", note: "杯子空了", content: { text: "empty…" } },
+  { id: "#39", group: "D · 工位台词", title: "done!", note: "交工单", content: { text: "done!" } },
+  { id: "#40", group: "D · 工位台词", title: "coffee?", note: "来访：喝一杯？", content: { text: "coffee?" } },
+  { id: "#41", group: "D · 工位台词", title: "lunch?", note: "来访：吃饭去？", content: { text: "lunch?" } },
+  { id: "#42", group: "D · 工位台词", title: "thx!", note: "来访：谢啦", content: { text: "thx!" } },
+  { id: "#43", group: "D · 工位台词", title: "shh…", note: "来访：别吵醒他", content: { text: "shh…" } },
+  { id: "#44", group: "D · 工位台词", title: "home!", note: "来访：下班", content: { text: "home!" } },
+  { id: "#45", group: "D · 工位台词", title: "LGTM!", note: "来访：代码看过了", content: { text: "LGTM!" } },
+  { id: "#46", group: "D · 工位台词", title: "meeting?", note: "来访：开会？", content: { text: "meeting?" } },
+  { id: "#47", group: "D · 工位台词", title: "deadline!", note: "来访：快到点了", content: { text: "deadline!" } },
+  { id: "#48", group: "D · 工位台词", title: "one sec…", note: "来访：等我一下", content: { text: "one sec…" } },
+  { id: "#49", group: "D · 工位台词", title: "bye!", note: "来访：走了", content: { text: "bye!" } },
 ];
 
 export function makeSamplePiece(kind: "cut" | "product", id: ResultId = "imperial_round"): JadePiece {
@@ -78,7 +99,7 @@ export function makeSamplePiece(kind: "cut" | "product", id: ResultId = "imperia
 
 export async function mountBubbleGallery(host: HTMLElement): Promise<void> {
   const sprites = new SpriteStore();
-  await sprites.loadAll(LIVING_SPRITES);
+  await sprites.loadAll({ ...LIVING_SPRITES, ...OFFICE_SPRITES });
 
   const params = new URLSearchParams(location.search);
   const cols = 5;

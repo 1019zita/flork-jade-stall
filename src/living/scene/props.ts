@@ -3,7 +3,6 @@ import { add, rotate, sub, wrapAngle, type Vec2 } from "../core/math";
 import type { CharacterMotor } from "../motion/motor";
 import type { Side } from "../rig/flork-model";
 import type { Sprite } from "../render/images";
-import type { SpriteKey } from "./assets";
 
 /** 台面工具（固定集合）。玉料工件是动态生成的 `JadePiece`，也继承 `Prop`。 */
 export type ToolId = "flashlight" | "magnifier" | "cutter" | "marker" | "spray" | "grinder" | "tray";
@@ -11,8 +10,8 @@ export type ToolId = "flashlight" | "magnifier" | "cutter" | "marker" | "spray" 
 /** 道具的“可抓取定义”：贴图上的握点与朝向，接触由此保证，而不是由每帧手调坐标保证。 */
 export interface PropSpec {
   id: string;
-  /** 贴图道具；程序化绘制的道具（玉料、磨头笔、托盘）没有贴图。 */
-  sprite?: SpriteKey;
+  /** 贴图道具（SpriteStore 里的键）；程序化绘制的道具（玉料、磨头笔、托盘）没有贴图。 */
+  sprite?: string;
   /** 世界单位 / 图像像素。 */
   scale: number;
   /** 握点（图像像素）。被拿着时它永远等于手的末端。 */
@@ -101,6 +100,11 @@ export class Prop {
   gone = false;
   /** 当前握点（图像像素）。工件可以换握点：从顶上抓起、放下时仍以底部着桌。 */
   grip: Vec2;
+  /**
+   * 端着走的东西（去续杯的杯子）：动作收尾、被打断时不从手里拿走，这只手回到身体局部的这个位置端着它；
+   * null = 平常的道具，一收尾就松手飞回原位。松手（{@link detach}）时清掉。
+   */
+  carriedAt: Vec2 | null = null;
   /** 放在别的道具上时，底下那件偏离它自己静止朝向的转角：静止转角从这里算起（托盘斜了，上面的东西跟着斜）。 */
   protected restTilt = 0;
 
@@ -217,7 +221,18 @@ export class Prop {
     this.holder = null;
     this.aim = null;
     this.aimAt = null;
+    this.carriedAt = null;
     this.posDyn.reset(this.pos);
+  }
+
+  /** 钉在别的东西上（戴在脸上的眼镜）：位置、转角这一步直接给定；松开以后从这里弹回原位。 */
+  protected pin(pos: Vec2, angle: number): void {
+    this.lift = this.riseSpeed = 0;
+    this.pos = { ...pos };
+    this.posDyn.reset(this.pos);
+    this.angle += wrapAngle(angle - this.angle);
+    this.angleGoal = this.angle;
+    this.angleDyn.reset(this.angle);
   }
 
   /** 图像像素 → 世界。 */

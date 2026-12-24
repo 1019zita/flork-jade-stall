@@ -254,6 +254,28 @@ export class Effects {
     }
   }
 
+  /** 泼出来的水：一大串水珠跟着 `vel` 甩出去、往下掉。`color` 是喝的那种颜色。 */
+  spill(at: Vec2, vel: Vec2, color: string, count = 14): void {
+    for (let i = 0; i < count; i += 1) {
+      const k = this.rng.range(0.35, 1);
+      const v = { x: vel.x * k + this.rng.range(-45, 45), y: vel.y * k + this.rng.range(-60, 20) };
+      this.particles.push({
+        sprite: null,
+        shape: "drop",
+        color,
+        gravity: 520,
+        pos: { x: at.x + this.rng.range(-2, 2), y: at.y + this.rng.range(-2, 2) },
+        vel: v,
+        angle: Math.atan2(v.y, v.x),
+        spin: 0,
+        size: this.rng.range(0.9, 1.9),
+        grow: 0,
+        age: -i * 0.008,
+        life: this.rng.range(0.5, 0.95),
+      });
+    }
+  }
+
   /** 磨、切时迸出的火花。 */
   sparks(at: Vec2, count = 4, dir = -Math.PI / 2, spread = 1.2): void {
     for (let i = 0; i < count; i += 1) {

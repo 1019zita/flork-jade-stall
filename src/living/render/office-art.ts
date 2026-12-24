@@ -4,7 +4,9 @@ import monitorUrl from "../../../assets/office/monitor_back.png";
 import keyboardUrl from "../../../assets/office/keyboard.png";
 import mouseUrl from "../../../assets/office/mouse.png";
 import glassesUrl from "../../../assets/office/glasses_folded.png";
+import glassesWornUrl from "../../../assets/office/glasses_worn.png";
 import mugUrl from "../../../assets/office/mug_coffee.png";
+import mugTeaUrl from "../../../assets/office/mug_tea.png";
 import notePadUrl from "../../../assets/office/sticky_note_pad.png";
 import penBlackUrl from "../../../assets/office/supply_pen_black.png";
 import penBlueUrl from "../../../assets/office/supply_pen_blue.png";
@@ -18,8 +20,10 @@ import staplerUrl from "../../../assets/office/supply_stapler.png";
 import paperClipUrl from "../../../assets/office/supply_paper_clip.png";
 import binderClipUrl from "../../../assets/office/supply_binder_clip.png";
 import cursorUrl from "../../../assets/office/cursor_arrow.png";
+import bubblesUrl from "../../../assets/office/office_bubbles.png";
+import typingUrl from "../../../assets/office/typing_words.png";
 import type { Vec2 } from "../core/math";
-import { DESK, GLASSES, KEYBOARD, MONITOR, NOTE_PAD, OFFICE_SET, pj } from "../scene/office-set";
+import { CHAIR_HOME, chairBase, DESK, GLASSES, KEYBOARD, MONITOR, NOTE_PAD, OFFICE_SET, pj, ROLL_ACROSS, type ChairPose } from "../scene/office-set";
 import type { Box } from "../scene/props";
 import { spriteHit, type Sprite } from "./images";
 
@@ -63,8 +67,9 @@ export const OFFICE_ART: Partial<Record<OfficeArtKey, ArtPlacement>> = {
 };
 
 /**
- * 贴图要加载的文件：布景（键和 {@link OFFICE_ART} 里的 `sprite` 对应）、甩他时掉出来的文具（scene/office-supplies.ts 的清单），
- * 还有彩蛋里他攥住的那支手绘光标。
+ * 贴图要加载的文件：布景（键和 {@link OFFICE_ART} 里的 `sprite` 对应）、戴在脸上的眼镜和茶杯（scene/desk-items.ts）、
+ * 甩他时掉出来的文具（scene/office-supplies.ts 的清单）、彩蛋里他攥住的那支手绘光标，
+ * 还有工位的气泡（scene/bubble-art.ts）和敲键盘蹦出来的小字（scene/typing-pops.ts）两张图集。
  */
 export const OFFICE_SPRITES: Readonly<Record<string, string>> = {
   officeDesk: deskUrl,
@@ -73,7 +78,9 @@ export const OFFICE_SPRITES: Readonly<Record<string, string>> = {
   officeKeyboard: keyboardUrl,
   officeMouse: mouseUrl,
   officeGlasses: glassesUrl,
+  officeGlassesWorn: glassesWornUrl,
   officeMug: mugUrl,
+  officeMugTea: mugTeaUrl,
   officeNotePad: notePadUrl,
   officePenBlack: penBlackUrl,
   officePenBlue: penBlueUrl,
@@ -87,6 +94,8 @@ export const OFFICE_SPRITES: Readonly<Record<string, string>> = {
   officePaperClip: paperClipUrl,
   officeBinderClip: binderClipUrl,
   officeCursor: cursorUrl,
+  officeBubbles: bubblesUrl,
+  officeTypingWords: typingUrl,
 };
 
 /** 贴图在世界里占的框（锚点放在 `at`）。 */
@@ -98,6 +107,58 @@ export function artRect(art: ArtPlacement, at: Vec2 = art.anchor): Box {
 
 export function drawArt(ctx: CanvasRenderingContext2D, sprite: Sprite, art: ArtPlacement, at: Vec2 = art.anchor): void {
   ctx.drawImage(sprite.image, at.x + art.box.x, at.y + art.box.y, art.box.w, art.box.h);
+}
+
+// ---------------------------------------------------------------------------
+// 转椅：靠背后仰
+// ---------------------------------------------------------------------------
+
+/** 靠背从贴图的这条线（相对底座中心的 y，座面后沿那道缝）以上算起，后仰时绕着它倒。 */
+const CHAIR_HINGE = -23.34;
+
+/**
+ * 靠背相对贴图（按 CHAIR_HOME 的后仰画的）又往后倒了多少。靠背是竖着的一块板，绕座面后沿倒下去：
+ * 屏幕上每往上一截就往后（左）挪一截、矮一点，正好是一次斜切。
+ */
+function chairShear(pose: ChairPose): { x: number; y: number } {
+  const extra = pose.recline - CHAIR_HOME.recline;
+  return { x: ROLL_ACROSS * Math.sin(extra), y: Math.cos(extra) };
+}
+
+/** 画转椅：先画斜切过的靠背，再把座面和底座盖上去（接缝多画一点，不露白）。 */
+export function drawChair(ctx: CanvasRenderingContext2D, sprite: Sprite, art: ArtPlacement, pose: ChairPose): void {
+  const at = chairBase(pose);
+  const shear = chairShear(pose);
+  if (Math.abs(shear.x) < 1e-3) {
+    drawArt(ctx, sprite, art, at);
+    return;
+  }
+  const { box } = art;
+  const perPx = box.h / sprite.height;
+  const cut = Math.round((CHAIR_HINGE - box.y) / perPx);
+  ctx.save();
+  // x' = x + shear.x·(y − 铰链)，y' = 铰链 + shear.y·(y − 铰链)（相对底座中心）。
+  ctx.transform(1, 0, shear.x, shear.y, at.x - shear.x * CHAIR_HINGE, at.y + CHAIR_HINGE * (1 - shear.y));
+  const upper = Math.min(sprite.height, cut + 4);
+  ctx.drawImage(sprite.image, 0, 0, sprite.width, upper, box.x, box.y, box.w, upper * perPx);
+  ctx.restore();
+  ctx.drawImage(sprite.image, 0, cut, sprite.width, sprite.height - cut, at.x + box.x, at.y + box.y + cut * perPx, box.w, (sprite.height - cut) * perPx);
+}
+
+/** 屏幕上的一点对应靠背没往后倒时贴图上的哪一点（命中测试用）。 */
+export function chairArtPoint(pose: ChairPose, p: Vec2): Vec2 {
+  const at = chairBase(pose);
+  const shear = chairShear(pose);
+  const dy = (p.y - at.y - CHAIR_HINGE) / shear.y;
+  return dy >= 0 ? p : { x: p.x - shear.x * dy, y: at.y + CHAIR_HINGE + dy };
+}
+
+/** 转椅贴图占的范围（靠背倒过去以后）。 */
+export function chairRect(art: ArtPlacement, pose: ChairPose): Box {
+  const at = chairBase(pose);
+  const rect = artRect(art, at);
+  const lean = chairShear(pose).x * (art.box.y - CHAIR_HINGE);
+  return { x0: rect.x0 + Math.min(0, lean), y0: rect.y0, x1: rect.x1 + Math.max(0, lean), y1: rect.y1 };
 }
 
 /** 点中贴图上不透明的地方了吗（`pad` 是世界单位的外扩）。 */

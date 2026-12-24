@@ -136,7 +136,7 @@ export class LivingApp {
     const seed = Number(params.get("seed") ?? "20261213") || 20261213;
     const rng = new Rng(seed);
     // 形态：默认是赌石摊；`?form=office` 是程序员工位（B 形态，还在搭）。
-    this.form = params.get("form") === "office" ? officeForm() : stallForm(seed, params);
+    this.form = params.get("form") === "office" ? officeForm(seed) : stallForm(seed, params);
     this.stage = this.form.stage;
 
     this.canvas = document.createElement("canvas");

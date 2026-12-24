@@ -17,6 +17,9 @@ export interface Senses {
   overHead: boolean;
 }
 
+/** 光标离头这么近（世界单位）算凑过来了：看着它、打招呼，坐着打盹会被惊醒。 */
+const NEAR = 150;
+
 /** 动作优先级：高的打断低的。来访的戏（cue）打断空闲和打招呼，戳他、拎他、落地照样打断它。 */
 const PRIORITY = { idle: 0, social: 2, cue: 3, poke: 5, landing: 6, manual: 9 } as const;
 
@@ -114,7 +117,7 @@ export class Brain {
     const head = motor.geometry.head.center;
     const cursor = senses.cursor;
     const cursorActive = cursor !== null && senses.cursorIdle < 2.4;
-    const cursorNear = cursorActive && cursor !== null && distance(cursor, head) < 150;
+    const cursorNear = cursorActive && cursor !== null && distance(cursor, head) < NEAR;
 
     // 抚摸：光标在头上来回蹭，累积“舒服值”。
     if (senses.overHead && senses.cursorSpeed > 25 && senses.cursorIdle < 0.15) this.rub += senses.cursorSpeed * dt;
@@ -129,8 +132,9 @@ export class Brain {
       }
     }
 
-    // 打瞌睡时光标靠近：惊醒。到点该开工了：伸个懒腰醒过来（接着就会跳下凳子去干活）。
-    if (this.runner.name === "doze" && cursorNear) {
+    // 睡着时光标靠近：惊醒。坐着打盹到点该开工了：伸个懒腰醒过来（接着就会跳下凳子去干活）。
+    const startle = this.startleRadius;
+    if (startle !== null && cursorActive && cursor !== null && distance(cursor, head) < startle) {
       this.cooldowns.set("doze", 40);
       this.sinceInteraction = 0;
       this.play("startled", lib.startled(this.ctx), PRIORITY.social);
@@ -155,7 +159,7 @@ export class Brain {
     // 空闲调度：有活就干（本职工作），活与活之间穿插小动作；歇着的时候坐着等（摊位上是回凳子上等客），
     // 坐着只做坐着能做的小动作；没人理又歇得久了就坐着打瞌睡。要开工时一走路就会先站起来。
     // 本职工作自己的计时（摊位：成品展示了多久）按真实时间走，打盹、小动作期间照样走。
-    this.routine.tick(dt);
+    this.routine.tick(dt, this.sinceInteraction);
     if (this.autonomy && !this.runner.busy && !this.petting && !this.ctx.stage.atHome(motor.root.x)) {
       // 全屏时被扔到了家外面：什么都先别干，走回去。
       this.play("goHome", lib.returnHome(this.ctx), PRIORITY.idle);
@@ -189,6 +193,13 @@ export class Brain {
 
   private lastCursor: Vec2 | null = null;
 
+  /** 正睡着的话，光标凑到多近（世界单位）会把他惊醒；没在睡是 null。 */
+  private get startleRadius(): number | null {
+    const { name } = this.runner;
+    if (name === null) return null;
+    return name === "doze" ? NEAR : (this.routine.naps?.[name] ?? null);
+  }
+
   private ready(name: string): boolean {
     return (this.cooldowns.get(name) ?? 0) <= 0;
   }
@@ -219,6 +230,8 @@ export class Brain {
     this.petting = false;
     motor.clearOverrides();
     motor.setExpression("neutral");
+    // 手里端着的东西接着端好（通道刚清掉，手松开了）。
+    for (const prop of this.ctx.stage.allProps()) lib.carry(this.ctx, prop);
     speech.say({ text: "♪" }, 1.1);
   }
 

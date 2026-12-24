@@ -159,15 +159,19 @@ export function expr(ctx: ActorContext, id: ExpressionId): void {
 /**
  * 所有动作共用的收尾：松手、道具归位、表情复原（场景那边要复原的由场景自己管）。被打断时同样执行。
  * 别人手里的东西不碰：老板的动作被打断，买主手里的成品照样拿着。
+ * 自己端着走的东西（Prop.carriedAt：去续杯的杯子）也不撒手：那只手收回身前接着端着，之后再放回去。
  */
 export function cleanup(ctx: ActorContext): void {
   const { motor, stage } = ctx;
+  const carried: Prop[] = [];
   for (const prop of stage.allProps()) {
     if (prop.holder && !prop.heldBy(motor)) continue;
     prop.on = false;
     prop.aim = null;
     prop.aimAt = null;
-    if (prop.holder) prop.detach();
+    if (!prop.holder) continue;
+    if (prop.carriedAt) carried.push(prop);
+    else prop.detach();
   }
   stage.resetAfterAction();
   ctx.actor.cadence = null;
@@ -179,6 +183,15 @@ export function cleanup(ctx: ActorContext): void {
   motor.talk(0);
   motor.clearOverrides();
   motor.setExpression("neutral");
+  for (const prop of carried) carry(ctx, prop);
+}
+
+/** 端着：握紧，手停在身体局部的 `prop.carriedAt`（拿在手里、标了要端着走的东西；别的不管）。 */
+export function carry(ctx: ActorContext, prop: Prop): void {
+  const side = prop.holder?.side;
+  if (!side || !prop.carriedAt || !prop.heldBy(ctx.motor)) return;
+  ctx.motor.override(gripOf(side), 1);
+  holdLocal(ctx, side, prop.carriedAt, SPRING.hold);
 }
 
 /**

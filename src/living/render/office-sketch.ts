@@ -21,8 +21,6 @@ import type { Box } from "../scene/props";
 /** 草图里单独成件的东西（出图时一件一张）。 */
 export type SketchItem = "desk" | "chair" | "monitor" | "cables" | "keyboard" | "mouse" | "glasses" | "mug" | "notePad";
 
-/** 屏幕光的颜色（以后按屏幕上的状态换：报错红、修好了绿）。 */
-const GLOW_RGB = "150, 205, 255";
 const SHADOW = "rgba(26, 26, 26, 0.07)";
 /** 杯子上方热气的高度（世界单位）：范围里要留出来。 */
 export const STEAM_HEIGHT = 15;
@@ -113,7 +111,47 @@ export function glasses(ctx: CanvasRenderingContext2D): void {
   segment(ctx, g.bridge, 1, INK);
 }
 
-/** 杯子：杯身（两条竖边和杯底前沿）、杯口、咖啡、杯柄（热气另画，见 {@link steam}）。 */
+/** 撑开戴着的眼镜（原点在两片镜片正中，镜片中心在 ±half）。 */
+export function wornGlasses(ctx: CanvasRenderingContext2D, half: number, lens: number): void {
+  ctx.lineWidth = 1.5;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = INK;
+  for (const u of [-half, half]) {
+    ctx.beginPath();
+    ctx.arc(u, 0, lens + 0.7, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(-half + lens + 0.6, -1);
+  ctx.quadraticCurveTo(0, -3, half - lens - 0.6, -1);
+  ctx.moveTo(-half - lens - 0.6, -1);
+  ctx.lineTo(-half - lens - 9, 0.6);
+  ctx.stroke();
+}
+
+/** 镜片反光：两道斜着的白条扫过去（坐标系同 {@link wornGlasses}）。 */
+export function glint(ctx: CanvasRenderingContext2D, half: number, lens: number, amount: number): void {
+  ctx.save();
+  ctx.globalAlpha *= Math.min(1, amount);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineCap = "round";
+  for (const u of [-half, half]) {
+    ctx.lineWidth = 1.7;
+    segmentPath(ctx, u - lens * 0.62, lens * 0.3, u + lens * 0.3, -lens * 0.68);
+    ctx.lineWidth = 0.8;
+    segmentPath(ctx, u - lens * 0.15, lens * 0.62, u + lens * 0.62, -lens * 0.25);
+  }
+  ctx.restore();
+}
+
+function segmentPath(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+}
+
+/** 杯子（在桌上原来的位置）：杯身（两条竖边和杯底前沿）、杯口、咖啡、杯柄（热气另画，见 {@link steam}）。 */
 export function mug(ctx: CanvasRenderingContext2D): void {
   const g: MugGeometry = OFFICE_SET.mug;
   const { top: t, bottom: b, r0, r1, flat } = g;
@@ -145,12 +183,13 @@ export function mug(ctx: CanvasRenderingContext2D): void {
 }
 
 /**
- * 杯子上方的两缕热气（S 形）。`beat` 是线条抖动的节拍：抖动开着时每个节拍换一次弯法，像在往上飘；关掉时（null）不动。
+ * 杯口 `t` 上方的两缕热气（S 形），`amount`（0–1）越凉越淡。`beat` 是线条抖动的节拍：
+ * 抖动开着时每个节拍换一次弯法，像在往上飘；关掉时（null）不动。
  */
-export function steam(ctx: CanvasRenderingContext2D, beat: number | null): void {
-  const t = OFFICE_SET.mug.top;
+export function steam(ctx: CanvasRenderingContext2D, t: Vec2, beat: number | null, amount: number): void {
+  if (amount <= 0.02) return;
   ctx.save();
-  ctx.globalAlpha = 0.85;
+  ctx.globalAlpha *= 0.85 * amount;
   ctx.lineCap = "round";
   ctx.lineWidth = 0.85;
   ctx.strokeStyle = "#909090";
@@ -177,12 +216,13 @@ export function notePad(ctx: CanvasRenderingContext2D): void {
   segment(ctx, n.pen.tip, 2.2, "#c94c4c");
 }
 
-/** 屏幕的光从朝着主角的那条边漏出来。 */
-export function glow(ctx: CanvasRenderingContext2D): void {
+/** 屏幕的光从朝着主角的那条边漏出来：颜色是屏幕上的状态（写着是蓝的、报错红、修好了绿），`level` 是亮度（0–1）。 */
+export function glow(ctx: CanvasRenderingContext2D, rgb: readonly [number, number, number], level: number): void {
   const { c, r } = OFFICE_SET.monitor.glow;
   const grad = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
-  grad.addColorStop(0, `rgba(${GLOW_RGB}, 0.55)`);
-  grad.addColorStop(1, `rgba(${GLOW_RGB}, 0)`);
+  const color = rgb.map((v) => Math.round(v)).join(", ");
+  grad.addColorStop(0, `rgba(${color}, ${level.toFixed(3)})`);
+  grad.addColorStop(1, `rgba(${color}, 0)`);
   ctx.save();
   ctx.fillStyle = grad;
   ctx.beginPath();

@@ -1,0 +1,247 @@
+import { Dyn1 } from "../core/dynamics";
+import { clamp, clamp01 } from "../core/math";
+import type { Rng } from "../core/random";
+
+/**
+ * 工位上的活（不含动作）：手头这张工单写到哪儿了、报了什么错、改对没有，以及他有多累、咖啡还顶不顶用。
+ *
+ * 每张工单开张时一次抽好：写几行、几个 bug、哪个要戴上眼镜凑近了才看得出来、哪个他自己死活改不对。
+ * 之后屏幕的光、他接下来干什么（behavior/office-routine.ts）、动作里的反应（motion/office-actions.ts）、
+ * 来帮忙的同事，都跟着这一份状态走，所以不会出现“屏幕还红着他已经在庆祝”。
+ */
+
+/** 一个 bug：写到第几行时炸出来。 */
+export interface Bug {
+  readonly line: number;
+  /** 要戴上眼镜、凑近了才看得出来。 */
+  readonly hard: boolean;
+  /** 他自己死活改不对：要睡一觉（或者改得实在够多次）才有思路。 */
+  readonly stubborn: boolean;
+}
+
+export interface Ticket {
+  readonly lines: number;
+  /** 按行号从小到大。 */
+  readonly bugs: readonly Bug[];
+}
+
+/** 屏幕上现在是什么：正常写着、报错（红）、刚修好（绿，几秒后回到正常）。 */
+export type ScreenMood = "code" | "error" | "fixed";
+
+const LINES: readonly [number, number] = [22, 44];
+/** 一行代码平均敲多少下键盘。 */
+const STROKES_PER_LINE = 21;
+/** 修好以后屏幕绿多久（秒）。 */
+const FIXED_FOR = 7;
+/** 死活改不对的 bug 试过这么多次，总算想通了（不会一直卡着）。 */
+const STUBBORN_TRIES = 5;
+
+/** 干活时困意从 0 涨到 1 要多久（秒）；咖啡劲足的时候最多慢到这么多分之一。 */
+const TIRED_IN = 430;
+const CAFFEINE_HOLD = 0.62;
+/** 睡着时困意退得多快（每秒）。 */
+const REST_RATE = 1 / 75;
+/** 咖啡劲的半衰期（秒）、一口的劲、一口下去立刻精神多少。 */
+const CAFFEINE_HALF_LIFE = 230;
+const SIP_CAFFEINE = 0.3;
+const SIP_RELIEF = 0.07;
+/** 两口之间至少隔这么久（秒）。 */
+const SIP_GAP = 38;
+
+/** 屏幕光的颜色。 */
+const GLOW: Readonly<Record<ScreenMood, readonly [number, number, number]>> = {
+  code: [150, 205, 255],
+  error: [255, 112, 100],
+  fixed: [118, 232, 146],
+};
+const GLOW_LEVEL: Readonly<Record<ScreenMood, number>> = { code: 0.55, error: 0.72, fixed: 0.72 };
+/** 他睡着、没人动键盘这么久以后，屏幕暗下来（秒），暗到几成。 */
+const DIM_AFTER = 14;
+const DIM_LEVEL = 0.42;
+
+export class OfficeWork {
+  ticket: Ticket;
+  /** 写到第几行（带小数：这一行敲了多少）。 */
+  written = 0;
+  /** 已经改掉的 bug 数。 */
+  solved = 0;
+  /** 手头这个 bug 试了几次没改对。 */
+  tries = 0;
+  /** 有思路了：下一次准能改对。 */
+  idea = false;
+  /** 交了几张工单。 */
+  shipped = 0;
+  mood: ScreenMood = "code";
+
+  /** 困意、咖啡劲（0–1）。 */
+  fatigue: number;
+  caffeine = 0.12;
+  /** 正趴着睡：困意在退（动作里设，收尾时清掉）。 */
+  asleep = false;
+
+  private readonly tint: readonly [Dyn1, Dyn1, Dyn1];
+  private readonly light = new Dyn1({ f: 2.4, z: 0.8, r: 0 }, GLOW_LEVEL.code);
+  private fixedLeft = 0;
+  private sinceSip = 0;
+  private sinceStroke = 0;
+
+  constructor(private readonly rng: Rng) {
+    this.ticket = this.draw(true);
+    this.fatigue = rng.range(0.42, 0.55);
+    const [r, g, b] = GLOW.code;
+    const spring = { f: 2.4, z: 0.9, r: 0 };
+    this.tint = [new Dyn1(spring, r), new Dyn1(spring, g), new Dyn1(spring, b)];
+  }
+
+  // ------------------------------------------------------------------
+  // 工单
+  // ------------------------------------------------------------------
+
+  /** 抽一张工单。`first`：开张的第一张，很快就有一个要戴眼镜的 bug。 */
+  private draw(first: boolean): Ticket {
+    const { rng } = this;
+    const lines = Math.round(rng.range(LINES[0], LINES[1]));
+    const count = rng.chance(0.3) ? 1 : rng.chance(0.65) ? 2 : 3;
+    const bugs: Bug[] = [];
+    // 把工单分成几段，每段里炸一个：不会挤在一起，也不会一上来就炸。
+    const span = (lines - 4) / count;
+    for (let i = 0; i < count; i += 1) {
+      const line = first && i === 0 ? 6 : Math.round(3 + span * (i + rng.range(0.25, 0.95)));
+      bugs.push({ line, hard: (first && i === 0) || rng.chance(0.55), stubborn: false });
+    }
+    // 三成的工单，最后那个他自己改不对。
+    const last = bugs[count - 1];
+    if (!first && rng.chance(0.3)) bugs[count - 1] = { ...last, hard: true, stubborn: true };
+    return { lines, bugs };
+  }
+
+  /** 正报着错、还没改掉的那个 bug；没报错是 null。 */
+  get bug(): Bug | null {
+    return this.mood === "error" ? (this.ticket.bugs[this.solved] ?? null) : null;
+  }
+
+  /** 全写完、bug 都改掉了：可以交了。 */
+  get done(): boolean {
+    return this.mood !== "error" && this.written >= this.ticket.lines && this.solved >= this.ticket.bugs.length;
+  }
+
+  /** 敲了一下键盘。返回 "line" = 正好写完一行，"bug" = 这一下跑出来一个错（屏幕已经红了）。 */
+  stroke(): "line" | "bug" | null {
+    this.sinceStroke = 0;
+    if (this.mood === "error" || this.written >= this.ticket.lines) return null;
+    const before = Math.floor(this.written);
+    this.written = Math.min(this.ticket.lines, this.written + 1 / STROKES_PER_LINE);
+    if (Math.floor(this.written + 1e-9) === before) return null;
+    this.written = before + 1;
+    this.light.kick(0.9);
+    const next = this.ticket.bugs[this.solved];
+    if (next && this.written >= next.line) {
+      this.raise();
+      return "bug";
+    }
+    return "line";
+  }
+
+  /** 报错（控制台的“来个 bug”也走这里：没到行数就现在炸）。没有剩下的 bug 就加一个。 */
+  raise(hard?: boolean): void {
+    if (this.mood === "error") return;
+    const { bugs, lines } = this.ticket;
+    if (this.solved >= bugs.length || hard !== undefined) {
+      const line = Math.min(lines, Math.max(1, Math.floor(this.written)));
+      const extra: Bug = { line, hard: hard ?? this.rng.chance(0.55), stubborn: false };
+      this.ticket = { lines, bugs: [...bugs.slice(0, this.solved), extra, ...bugs.slice(this.solved)] };
+    }
+    this.mood = "error";
+    this.tries = 0;
+    this.idea = false;
+    this.light.kick(3);
+  }
+
+  /** 试着改一次。返回改对没有；改对了屏幕变绿。 */
+  attempt(): boolean {
+    const bug = this.bug;
+    if (!bug) return true;
+    this.tries += 1;
+    const works = this.idea || this.tries >= STUBBORN_TRIES || (!bug.stubborn && this.rng.chance(bug.hard ? 0.55 : 0.75));
+    if (!works) {
+      this.light.kick(2.2);
+      return false;
+    }
+    this.solved += 1;
+    this.tries = 0;
+    this.idea = false;
+    this.mood = "fixed";
+    this.fixedLeft = FIXED_FOR;
+    this.light.kick(2.2);
+    return true;
+  }
+
+  /** 交掉这张，抽下一张。 */
+  ship(): void {
+    this.shipped += 1;
+    this.ticket = this.draw(false);
+    this.written = 0;
+    this.solved = 0;
+    this.tries = 0;
+    this.idea = false;
+    this.mood = "fixed";
+    this.fixedLeft = FIXED_FOR * 0.6;
+    this.light.kick(2.2);
+  }
+
+  // ------------------------------------------------------------------
+  // 他的状态
+  // ------------------------------------------------------------------
+
+  /** 该喝一口了：有点困、咖啡劲过了、离上一口够久。 */
+  get thirsty(): boolean {
+    return this.sinceSip > SIP_GAP && this.fatigue > 0.4 && this.caffeine < 0.36;
+  }
+
+  /** 困得撑不住：咖啡也压不下去了，或者卡在一个怎么都改不对的 bug 上、脑子转不动了。没人理他的时候就趴下睡。 */
+  get exhausted(): boolean {
+    if (this.fatigue > 0.8 && this.caffeine < 0.45) return true;
+    return this.bug?.stubborn === true && this.tries >= 2 && !this.idea && this.fatigue > 0.5;
+  }
+
+  /** 喝了一口。 */
+  sipped(): void {
+    this.sinceSip = 0;
+    this.caffeine = Math.min(1, this.caffeine + SIP_CAFFEINE);
+    this.fatigue = Math.max(0, this.fatigue - SIP_RELIEF);
+  }
+
+  /** 睡醒了：睡够了的话，卡住的 bug 有思路了。返回有没有思路。 */
+  wake(): boolean {
+    if (this.fatigue < 0.45 && this.bug) this.idea = true;
+    return this.idea;
+  }
+
+  // ------------------------------------------------------------------
+  // 屏幕的光
+  // ------------------------------------------------------------------
+
+  /** 屏幕光的颜色和亮度。 */
+  get glow(): { rgb: readonly [number, number, number]; level: number } {
+    const [r, g, b] = this.tint;
+    return { rgb: [r.y, g.y, b.y], level: clamp(this.light.y, 0, 1) };
+  }
+
+  /** 每个固定步长一次。`working`：他在工位上醒着（困意在涨）。 */
+  tick(dt: number, working: boolean): void {
+    this.sinceSip += dt;
+    this.sinceStroke += dt;
+    this.caffeine *= Math.pow(0.5, dt / CAFFEINE_HALF_LIFE);
+    if (this.asleep) this.fatigue = Math.max(0, this.fatigue - dt * REST_RATE);
+    else if (working) this.fatigue = clamp01(this.fatigue + (dt / TIRED_IN) * (1 - CAFFEINE_HOLD * this.caffeine));
+
+    if (this.mood === "fixed") {
+      this.fixedLeft -= dt;
+      if (this.fixedLeft <= 0) this.mood = "code";
+    }
+    const goal = GLOW[this.mood];
+    this.tint.forEach((channel, i) => channel.step(dt, goal[i]));
+    const dim = this.asleep && this.sinceStroke > DIM_AFTER;
+    this.light.step(dt, GLOW_LEVEL[this.mood] * (dim ? DIM_LEVEL : 1));
+  }
+}

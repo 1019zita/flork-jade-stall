@@ -1,10 +1,13 @@
-import { Dyn2 } from "../core/dynamics";
+import { Dyn1, Dyn2, SPRING } from "../core/dynamics";
 import { approach, distanceToSegment, lerp, pointInPolygon, smoothstep, type Vec2 } from "../core/math";
+import { Rng } from "../core/random";
 import type { JadeStone } from "../jade/material";
 import type { CharacterMotor, MotorEnvironment } from "../motion/motor";
 import type { SpriteStore } from "../render/images";
-import { hitArt, OFFICE_ART, type OfficeArtKey } from "../render/office-art";
+import { chairArtPoint, hitArt, OFFICE_ART, type OfficeArtKey } from "../render/office-art";
+import { spriteHit } from "../render/images";
 import { GROUND_OFFSET, SIDES, type Side } from "../rig/flork-model";
+import { Glasses, Mug } from "./desk-items";
 import {
   CHAIR_HOME,
   chairBase,
@@ -14,13 +17,17 @@ import {
   OFFICE_CAMERA,
   OFFICE_SET,
   pj,
+  ROLL_ACROSS,
+  rolledChair,
   seatPoint,
   type ChairPose,
   type Solid,
 } from "./office-set";
 import { OFFICE_CURSOR, type GrabbedCursor } from "./office-supplies";
-import type { Box, Prop } from "./props";
+import { OfficeWork } from "./office-work";
+import { boxOf, type Box, type Prop } from "./props";
 import type { ActorHit, FrontBlock, ScreenBounds, SpinRecovery, Stage, StageFrame, StageHit, StageHome } from "./stage";
+import { TypingPops } from "./typing-pops";
 
 /**
  * 工位（B 形态）的场景：主角坐在桌子左侧的转椅上，面朝桌子和显示器。布景的几何见 ./office-set.ts。
@@ -46,6 +53,13 @@ const SEAT_3D = seatPoint(CHAIR_HOME);
 const HOME_FLOOR_Y = pj(SEAT_3D.x, 0, SEAT_3D.z).y;
 export const OFFICE_HOME_FLOOR_Y = HOME_FLOOR_Y;
 const SEAT_X = OFFICE_CAMERA.project(SEAT_3D).x;
+const SEAT_Y = OFFICE_CAMERA.project(SEAT_3D).y;
+/** 转椅滑了 `roll` 之后，坐着的人身体底边中点在屏幕上哪儿。 */
+const seatAt = (roll: number): Vec2 => OFFICE_CAMERA.project(seatPoint(rolledChair(roll)));
+
+/** 他往后靠过这么多（弧度），背才推得动靠背；靠背跟着他的背倒，手感硬一点。 */
+const BACK_SLACK = 0.03;
+const RECLINE_SPRING = { f: 4.5, z: 0.9, r: 0 };
 
 /** 桌子左前角的屏幕 x：从这里到桌子右边（{@link BACK_MAX_X}）落下来的人落在桌子前面（前排），不会落进桌子里。 */
 const DESK_CORNER_X = pj(0, 0, 0).x;
@@ -92,8 +106,10 @@ const OFFICE_FRAME: StageFrame = {
 
 const OFFICE_HOME: StageHome = { x: HOME_X, floorY: HOME_FLOOR_Y, facing: 1, minX: HOME_MIN_X, maxX: HOME_MAX_X };
 
-/** 来访的人的活动范围比屏幕宽出这么多：从屏幕外走进来、再走出去。 */
+/** 来访的人的活动范围比屏幕宽出这么多：从屏幕外走进来、再走出去。主角去续杯时也走到屏幕外。 */
 const OFFSTAGE = 60;
+/** 主角走出屏幕这么远，整个人（连同手里的杯子）就看不见了。 */
+const EXIT_OFFSET = 46;
 
 /** 他松手之后，攥过的那支光标多久淡出（秒）。 */
 const CURSOR_FADE = 0.6;
@@ -118,8 +134,8 @@ const solidShapes = (s: Solid): HitShape[] => s.faces.map((f) => ({ poly: f.poin
 const ellipsePoly = (c: Vec2, rx: number, ry: number, n = 12): Vec2[] =>
   Array.from({ length: n }, (_, i) => ({ x: c.x + Math.cos((i / n) * Math.PI * 2) * rx, y: c.y + Math.sin((i / n) * Math.PI * 2) * ry }));
 
-/** 桌子那一层里有贴图的几件东西。 */
-type DeskPiece = Exclude<OfficeArtKey, "chair">;
+/** 桌子那一层里固定的几件东西（杯子、眼镜会被拿起来，是道具，见 {@link hitItem}）。 */
+type DeskPiece = Exclude<OfficeArtKey, "chair" | "mug" | "glasses">;
 
 /**
  * 桌子那一层每件东西按几何的命中形状（静止时；晃动时整体平移）。有贴图时按贴图的不透明像素算（{@link hitArt}），
@@ -127,18 +143,23 @@ type DeskPiece = Exclude<OfficeArtKey, "chair">;
  */
 function deskShapes(): Record<DeskPiece, HitShape[]> {
   const set = OFFICE_SET;
-  const mug = set.mug;
-  const g = set.glasses;
   const b = set.mouse.body;
   return {
     desk: set.desk.boxes.flatMap(solidShapes),
     monitor: set.monitor.parts.flatMap(solidShapes),
     keyboard: solidShapes(set.keyboard.body),
     mouse: [{ poly: ellipsePoly({ x: b.x, y: b.y - 1.2 }, 3.9, 1.6) }],
-    glasses: g.lenses.map((lens) => ({ poly: ellipsePoly(lens, g.rx + 0.6, Math.max(g.ry, 0.6) + 0.8) })),
-    mug: [{ poly: [{ x: mug.top.x - mug.r1, y: mug.top.y - mug.r1 * mug.flat }, { x: mug.top.x + mug.r1 + 3.6, y: mug.top.y - mug.r1 * mug.flat }, { x: mug.bottom.x + mug.r0 + 3.6, y: mug.bottom.y + mug.r0 * mug.flat }, { x: mug.bottom.x - mug.r0, y: mug.bottom.y + mug.r0 * mug.flat }] }],
     notePad: [...solidShapes(set.notePad.pad), { a: set.notePad.pen.body.a, b: set.notePad.pen.body.b, r: 1.4 }],
   };
+}
+
+/** 点中杯子、眼镜了吗（它们在桌上、在半空都按现在的位置算）：有贴图按不透明像素，没有按它的外框。 */
+function hitItem(item: Prop, p: Vec2, pad: number): boolean {
+  const q = item.toImage(p);
+  const px = pad / item.spec.scale;
+  if (item.sprite) return spriteHit(item.sprite, q.x, q.y, px);
+  const box = boxOf(item.spec.extent ?? [item.grip]);
+  return q.x > box.x0 - px && q.x < box.x1 + px && q.y > box.y0 - px && q.y < box.y1 + px;
 }
 
 /** 显示器垂下来的线：一直是画出来的，没有贴图。 */
@@ -160,15 +181,30 @@ const DESK_PIECES = Object.keys(DESK_SHAPES) as DeskPiece[];
 export class OfficeScene implements Stage {
   readonly frame = OFFICE_FRAME;
   readonly home = OFFICE_HOME;
-  /** 伸到桌面上的手画在桌子那一层前面（以后敲键盘、拿杯子时用；现在手不上桌）。 */
+  /**
+   * 整只画在桌子那一层前面的手：捏着眼镜的那只。眼镜搁在他和镜头之间的桌边，刚拿起来、快放下时比桌面分界线还低，
+   * 跟着他切成两半的话下半截会被桌子挡住。敲键盘、拿杯子的手在分界线以上，用不着。
+   */
   readonly handOver: Record<Side, boolean> = { L: false, R: false };
   screen: ScreenBounds | null = null;
   spinRecovery: SpinRecovery | null = null;
   sprites: SpriteStore | null = null;
-  /** 场景时钟（秒）：杯子冒的热气跟着它动。 */
+  /** 场景时钟（秒）。 */
   time = 0;
-  /** 转椅（现在固定在家的位置；以后滑过去、转过去、后仰都改这里）。 */
-  readonly chair: ChairPose = { ...CHAIR_HOME };
+  /** 手头的工单、屏幕上是什么、他有多累（不含动作）。 */
+  readonly work: OfficeWork;
+  /** 敲键盘时蹦出来的小字。 */
+  readonly pops = new TypingPops();
+  /** 桌上他会拿起来用的两件东西。 */
+  readonly mug = new Mug();
+  readonly glasses = new Glasses();
+  private readonly items: Prop[] = [this.mug, this.glasses];
+  /** 坐着的人要把转椅滑到哪儿：0 是家的位置，正数往桌子靠，负数往后退。动作里下目标，收尾时回到 0。 */
+  chairRoll = 0;
+  /** 转椅现在的样子：他坐着就从他坐的地方反推（见 {@link update}），没人坐时自己溜回家的位置。 */
+  chair: ChairPose = { ...CHAIR_HOME };
+  /** 他要走出画面去续杯：活动范围放宽到屏幕外（见 {@link environment}）。 */
+  outing = false;
   /** 甩久了的彩蛋里他攥住的那支光标（手绘的，钉在半空）；没有是 null。 */
   cursor: GrabbedCursor | null = null;
 
@@ -186,11 +222,19 @@ export class OfficeScene implements Stage {
   /** 主角坐在转椅上（或者正跳上去）：只有这时桌子那一层才从他中间切开。 */
   private hostSitting = true;
   private readonly shakeOffset = new Dyn2({ f: 6.2, z: 0.3, r: 0 }, { x: 0, y: 0 });
+  private readonly roll = new Dyn1(SPRING.roll, 0);
+  private readonly recline = new Dyn1(RECLINE_SPRING, CHAIR_HOME.recline);
   /** 转椅的命中形状（姿态没变就不重算）。 */
   private chairHits: { key: string; shapes: HitShape[] } | null = null;
 
+  constructor(seed = 1) {
+    this.work = new OfficeWork(new Rng(seed));
+  }
+
   attachSprites(store: SpriteStore): void {
     this.sprites = store;
+    this.mug.dress(store);
+    this.glasses.sprite = store.get(this.glasses.spec.sprite ?? "");
   }
 
   bounds(): ScreenBounds {
@@ -224,9 +268,9 @@ export class OfficeScene implements Stage {
     return this.spinRecovery ? lerp(front, base, this.spinRecovery.back ?? 0) : base;
   }
 
-  /** 在家：家那一排、转椅两边（被扔到前排的转椅前面不算）。 */
+  /** 在家：坐在转椅上（连人带椅子滑到哪儿都算），或者站在家那一排、转椅两边（被扔到前排的转椅前面不算）。 */
   atHome(x: number): boolean {
-    return this.front < 0.5 && x >= HOME_MIN_X - 1 && x <= HOME_MAX_X + 1;
+    return this.front < 0.5 && (this.hostSitting || (x >= HOME_MIN_X - 1 && x <= HOME_MAX_X + 1));
   }
 
   /**
@@ -249,9 +293,9 @@ export class OfficeScene implements Stage {
     return [x < HOME_MIN_X ? HOME_X : fromRight];
   }
 
-  /** 坐下时身体底边中点（座面上）。 */
+  /** 坐下时身体底边中点（座面上）：没人坐的转椅总会溜回家的位置，跳上去就落在那里。 */
   seat(): Vec2 {
-    return OFFICE_CAMERA.project(seatPoint(this.chair));
+    return seatAt(0);
   }
 
   /**
@@ -268,11 +312,14 @@ export class OfficeScene implements Stage {
     const scene = this;
     return {
       floorY: HOME_FLOOR_Y,
+      // 去续杯时可以走到屏幕外面。走到一半被打断（在屏幕外）就停在原地，自己走回来，不会一下子被拽进屏幕。
       get minX() {
-        return scene.screen ? scene.screen.left + EDGE_MARGIN : OFFICE_FRAME.x0;
+        const { left } = scene.bounds();
+        return scene.outing ? left - OFFSTAGE : Math.max(left - OFFSTAGE, Math.min(scene.screen ? left + EDGE_MARGIN : left, scene.hostX));
       },
       get maxX() {
-        return scene.screen ? scene.screen.right - EDGE_MARGIN : OFFICE_FRAME.x1;
+        const { right } = scene.bounds();
+        return scene.outing ? right + OFFSTAGE : Math.min(right + OFFSTAGE, Math.max(scene.screen ? right - EDGE_MARGIN : right, scene.hostX));
       },
       get edges() {
         const s = scene.screen;
@@ -299,12 +346,28 @@ export class OfficeScene implements Stage {
     };
   }
 
-  /** 工位上还没有能拿起来的道具（杯子、眼镜以后会变成道具）。 */
   allProps(): Prop[] {
-    return [];
+    return this.items;
   }
 
-  resetAfterAction(): void {}
+  /** 椅子滑回家的位置，走出去的那一趟作废，睡着的醒过来，滑下来的眼镜归位。 */
+  resetAfterAction(): void {
+    this.chairRoll = 0;
+    this.outing = false;
+    this.work.asleep = false;
+    this.glasses.slipGoal = 0;
+  }
+
+  /** 他去续杯从屏幕哪一边出去：近的那边（-1 左、1 右）。出去的地方在屏幕外，看不见人。 */
+  exitSide(): -1 | 1 {
+    const b = this.bounds();
+    return this.hostX - b.left < b.right - this.hostX ? -1 : 1;
+  }
+
+  exitX(side: -1 | 1): number {
+    const b = this.bounds();
+    return side < 0 ? b.left - EXIT_OFFSET : b.right + EXIT_OFFSET;
+  }
 
   carriedOff(prop: Prop): void {
     prop.detach();
@@ -352,6 +415,9 @@ export class OfficeScene implements Stage {
 
   update(dt: number, motor: CharacterMotor): void {
     this.time += dt;
+    this.pops.update(dt);
+    // 坐在工位上醒着，困意就在涨（睡着了在退，见 OfficeWork.asleep）。
+    this.work.tick(dt, motor.sitting);
     this.shakeOffset.step(dt, { x: 0, y: 0 });
     if (!this.isShaking) this.shakeOffset.reset({ x: 0, y: 0 });
 
@@ -361,6 +427,12 @@ export class OfficeScene implements Stage {
     this.airborne = airborne;
     this.hostX = motor.root.x;
     this.hostSitting = motor.sitting;
+    this.updateChair(dt, motor);
+    for (const prop of this.items) {
+      const hold = prop.holder;
+      prop.update(dt, hold ? hold.motor.handEnd(hold.side) : null, hold ? hold.motor.channel("facing") : 1);
+    }
+    for (const side of SIDES) this.handOver[side] = this.glasses.heldBy(motor, side);
     const cursor = this.cursor;
     if (cursor?.fading) {
       cursor.fade -= dt / CURSOR_FADE;
@@ -376,6 +448,23 @@ export class OfficeScene implements Stage {
       const atFoot = x <= LEFT_FOOT_X + OFFICE_RAMP * 0.1 || x >= RIGHT_FOOT_X - OFFICE_RAMP * 0.1;
       if (this.front > 0 && atFoot) this.front = approach(this.front, 0, dt / 0.25);
     }
+  }
+
+  /**
+   * 转椅跟着他走：人钉在座位上滑（运动层的 slideSeat），椅子的位置从座位反推，靠背由他的背推着后仰，
+   * 所以人和椅子怎么滑、怎么仰都不会错开。没人坐时椅子自己溜回家的位置，靠背弹回来。
+   */
+  private updateChair(dt: number, motor: CharacterMotor): void {
+    const seat = motor.seated ? motor.seatPoint : null;
+    if (seat) {
+      motor.slideSeat(seatAt(this.chairRoll));
+      this.roll.reset((seat.x - SEAT_X) / ROLL_ACROSS);
+    } else {
+      this.roll.step(dt, 0);
+    }
+    const push = motor.sitting ? Math.max(0, -motor.channel("lean") - BACK_SLACK) : 0;
+    this.recline.step(dt, CHAIR_HOME.recline + push);
+    this.chair = rolledChair(this.roll.y, this.recline.y);
   }
 
   // ------------------------------------------------------------------
@@ -400,14 +489,25 @@ export class OfficeScene implements Stage {
    * 桌子晃的时候跟着桌子走。
    */
   splitY(): number {
-    return deskTopYAtFloor(this.homeFloor(this.hostX)) + this.shake.y;
+    // 坐着滑近、滑远，离镜头的纵深也跟着变一点。
+    const slid = this.hostSitting ? seatAt(this.roll.y).y - SEAT_Y : 0;
+    return deskTopYAtFloor(this.homeFloor(this.hostX)) + slid + this.shake.y;
   }
 
   /** 点中了桌子那一层（桌子、显示器和垂下来的线、桌上的东西）。 */
   hitDesk(p: Vec2, pad: number): boolean {
     const s = this.shake;
     const q = { x: p.x - s.x, y: p.y - s.y };
-    return DESK_PIECES.some((piece) => this.hitPiece(piece, q, pad)) || CABLE_SHAPES.some((shape) => hitShape(shape, q, pad));
+    return (
+      DESK_PIECES.some((piece) => this.hitPiece(piece, q, pad)) ||
+      CABLE_SHAPES.some((shape) => hitShape(shape, q, pad)) ||
+      this.items.some((item) => this.onDesk(item) && hitItem(item, q, pad))
+    );
+  }
+
+  /** 这件东西在桌上（不在谁手里、没戴在脸上、没被甩飞）。 */
+  onDesk(item: Prop): boolean {
+    return !item.held && !item.gone && !(item === this.glasses && this.glasses.worn);
   }
 
   /** 桌子那一层的一件东西（`q` 已经扣掉了晃动）：有贴图按贴图，没有按几何。 */
@@ -422,7 +522,8 @@ export class OfficeScene implements Stage {
     const c = this.chair;
     const art = OFFICE_ART.chair;
     const sprite = art ? this.sprites?.get(art.sprite) : null;
-    if (art && sprite) return hitArt(sprite, art, p, pad, chairBase(c));
+    // 贴图画的时候靠背按后仰推歪了：把点推回去再查。
+    if (art && sprite) return hitArt(sprite, art, chairArtPoint(c, p), pad, chairBase(c));
     const key = `${c.x},${c.z},${c.psi},${c.recline}`;
     if (this.chairHits?.key !== key) this.chairHits = { key, shapes: chairShapes(c) };
     return this.chairHits.shapes.some((shape) => hitShape(shape, p, pad));

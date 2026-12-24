@@ -425,13 +425,12 @@ export class Compositor<S extends Stage = Stage> {
   private drawBubble(ctx: CanvasRenderingContext2D, frame: Frame<S>, actor: Actor): void {
     const bubble = actor.speech.bubble;
     if (!bubble || bubble.pop.y < 0.02) return;
-    const atlas = this.sprites.get("bubbleAtlas");
-    if (!atlas) return;
     const piece = bubble.piece instanceof JadePiece ? bubble.piece : null;
     const tile = piece
       ? DETAIL_BUBBLES[piece.form === "product" ? "product" : "cut"]
       : bubble.sprite ? ICON_BUBBLES[bubble.sprite] : bubble.text ? WORD_BUBBLES[bubble.text] : null;
-    if (!tile) return;
+    const atlas = tile ? this.sprites.get(tile.atlas) : null;
+    if (!tile || !atlas) return;
 
     const { stage } = frame;
     const obstacle = actor === frame.host ? stage.bubbleObstacle() : undefined;

@@ -6,6 +6,10 @@
 | `swivel_chair.png` | 转椅 | chair |
 | `monitor_back.png` | 显示器（背面） | monitor |
 | `keyboard.png`、`mouse.png`、`glasses_folded.png`、`mug_coffee.png`、`sticky_note_pad.png` | 桌上的小东西 | small（一张图画五样，再切开） |
+| `glasses_worn.png` | 戴在脸上的眼镜（正面） | worn |
+| `mug_tea.png` | 茶杯（和咖啡杯是一对） | tea |
+| `typing_words.png` | 敲键盘时蹦出来的拟声词和代码符号（图集） | fx |
+| `office_bubbles.png` | 工位的对话气泡（图集） | talk |
 | `supply_*.png`、`cursor_arrow.png` | 甩他时掉出来的文具（签字笔、圆珠笔、铅笔、三色便利贴、两种废纸团、订书机、曲别针、长尾夹），彩蛋里他攥住的那支光标 | supplies（一张图画十二样，再切开） |
 
 ## 做法
@@ -129,4 +133,73 @@ Composition/framing: keep the twelve objects separate with wide transparent gaps
 Style/medium: the same hand as the style references: thick, uneven black crayon outline with a slightly grainy texture; flat soft watercolor fills with a little paper texture and a few slightly darker watercolor blotches; one or two short white highlight strokes; muted, slightly desaturated colors. Clean, simple, cute cartoon props without fine detail.
 Background: a real transparent background (alpha channel). Nothing behind or under the objects: no shadow, no floor line, no backdrop, no paper texture outside the objects.
 Avoid: text, letters, logos, brand marks, extra objects, drop shadows, perspective distortion, glass or screen-like glare, merging objects together.
+```
+
+### worn、tea
+
+戴在脸上的眼镜和茶杯。框架和前面相同（茶杯多给一张咖啡杯，要求画成一对）：
+
+- **眼镜**的结构参考里，两片镜片的中心正好在 Flork 母版的两只眼睛上。出图后量出镜片的位置（`WORN_GLASSES`，`src/living/scene/desk-items.ts`），按“镜片间距 = 眼睛间距”缩放；镜片改成半透明，只留高光，透得出后面的眼睛。
+- **茶杯**按轮廓重合度对到咖啡杯上，两只杯子用同一个锚点、同一个杯口和把手位置，换杯子时不跳。
+
+```text
+Asset type: transparent PNG sprite of a pair of glasses for a small hand-drawn desktop-pet game; the game draws it on top of a cartoon character's face, exactly over the two dot eyes
+Subject: a pair of old-fashioned round black-rimmed reading glasses seen straight from the front: two equal, perfectly round lenses far apart, a small arched bridge joining them, one thin temple arm leaving the left lens to the left and dropping slightly at its end, and a tiny hinge stub on the right side of the right lens. Both lenses are filled with one flat, even, very pale icy blue, with a single short white glint stroke in the upper left part of each lens.
+Composition/framing: keep the position, size and spacing of both lenses exactly as in Image 1 (the lens centers must not move). The whole object fully visible.
+Color palette: black rims, very pale icy blue lenses, white glints.
+Avoid: text, logos, eyes, a face, a nose, extra objects, drop shadows, perspective distortion, changing the viewpoint, square lenses, thick 3D plastic frames.
+```
+
+```text
+Asset type: transparent PNG sprite of a tea mug for a small hand-drawn desktop-pet game (it stands on an office desk)
+Input images:
+- Image 1: STRUCTURE reference: a flat vector sketch of the exact object, viewpoint, proportions and orientation to keep.
+- Image 2: a coffee mug from the same game: this tea mug is its sister, drawn by the same hand with the same body shape, the same very thin rim ellipse and the same handle on the right.
+- Images 3, 4 and 5: STYLE references only (black crayon outline, soft watercolor fill, short white highlight strokes). Do not copy their objects.
+Subject: one ceramic tea mug in a pale celadon green, a handle on the right, warm amber tea inside; a tea-bag string hangs over the front of the rim with a small square cream paper tag on it showing one simple green leaf dot.
+Viewpoint: copy Image 1 exactly: seen from the side with the camera almost level with the rim, so the rim is a very thin ellipse. Orthographic, no perspective.
+Avoid: text, letters, logos, steam, a saucer, a spoon, extra objects, drop shadows, perspective distortion, changing the viewpoint.
+```
+
+### fx
+
+敲键盘时蹦出来的小字，一张图画十二个。结构参考是一张排好版的图（字体只是占位），笔迹参考 `assets/props/bubble_atlas.png`。出图后按连通块切开，按字的宽度缩放（一个词十几个世界单位宽），拼成图集，格子写在 `src/living/scene/typing-pops.ts`。
+
+```text
+Asset type: transparent PNG sprite sheet of twelve small hand-lettered sound words and code symbols for a small hand-drawn desktop-pet game; it will be cut into twelve separate sprites that pop up over a keyboard while a character types
+Input images:
+- Image 1: LAYOUT reference sheet: the exact words and symbols, their positions, tilt, colors and relative sizes to keep. The font is only a placeholder.
+- Image 2: LETTERING reference: the hand-drawn brush lettering of the same game. Copy the feeling of its letters, not its speech balloons.
+- Images 3 and 4: STYLE references only (black crayon outline, soft watercolor fill). Do not copy their objects.
+Primary request: redraw every word and symbol of Image 1 as chunky, playful hand lettering made with a thick black brush or crayon, like comic-book sound effects in a children's book. Every word and symbol gets an even cream-white sticker border around its whole silhouette, so that it stays readable on any background.
+Text to render, exactly and nothing else (4 columns, 3 rows, left to right, top to bottom):
+row 1: "clack"   "clack!"   "tap tap"   "click"
+row 2: "{ }"   "</>"   ";"   "=>"
+row 3: "( )"   "01"   "#"   "clack clack" (two lines, one word per line)
+Colors: the words are black; { } and # are crayon blue, </> is orange, ; is red, => and 01 are green, ( ) is purple.
+Composition/framing: keep the twelve items separate with wide transparent gaps between them; every item fully visible; no overlap; no printed grid, cells, numbers, labels or captions.
+Style/medium: thick, slightly uneven, grainy crayon strokes with rounded ends, a little watercolor unevenness inside the colored symbols; clean, simple and cute.
+Avoid: misspelled words, extra words, speech balloons, extra objects, drop shadows, 3D letters, gradients.
+```
+
+### talk
+
+工位的二十个对话气泡，一张图画完。结构参考是排好字的版式，画风参考就是赌石摊的气泡图集，要求看着是同一套。出图后按连通块切开，缩放到和赌石摊的气泡一样大，拼成图集；格子和尖角的位置写在 `src/living/scene/bubble-art.ts`。最后两排里有一些是给以后来访的同事准备的。
+
+```text
+Asset type: transparent PNG sprite sheet of twenty speech balloons for a small hand-drawn desktop-pet game set in an office; it will be cut into twenty separate sprites
+Input images:
+- Image 1: LAYOUT reference sheet: twenty balloons in 5 columns and 4 rows with the exact words, positions and tail direction to keep. The font is a placeholder, and each small grey empty square marks the place of a little drawing described below; do not draw the squares.
+- Image 2: STYLE reference: the existing balloon sheet of the same game. Match it closely: the same cream paper balloon, the same thick wobbly black crayon outline, the same small pointed tail at the bottom left, the same black brush lettering, the same little drawings under the words.
+- Image 3: STYLE reference only for the crayon and watercolor texture.
+Primary request: draw the twenty balloons of Image 1 in the exact style of Image 2, as if they belonged to the same set. One difference: the short accent strokes around the little drawings are soft sky blue here instead of green.
+Balloons, left to right, top to bottom. The word in quotes is the exact lettering; after it comes the little drawing under the word:
+row 1: "bug!?" - a small round red beetle with black dots; "it works!" - a bold green check mark; "ship it!" - a tiny white and red rocket flying up; "aha!" - a glowing yellow light bulb; "not again..." - a small dark grey scribble cloud.
+row 2: "coffee..." - a white mug of coffee with steam; "tea time~" - a pale green mug with a tea-bag tag; "ahh~" - two soft curls of steam and a tiny heart; "empty..." - an empty white mug lying on its side; "done!" - a few pieces of colorful confetti.
+row 3: "coffee?" - two white mugs clinking together; "lunch?" - a rice bowl with chopsticks; "thx!" - a small red heart; "shh..." - a hand with one finger raised; "home!" - a tiny house.
+row 4: "LGTM!" - a thumbs-up hand; "meeting?" - a small calendar page without any numbers or letters; "deadline!" - a red alarm clock ringing; "one sec..." - an hourglass; "bye!" - a waving hand.
+Composition/framing: all balloons about the same size, the tail at the bottom left of every balloon, wide transparent gaps between balloons, nothing cropped, no overlap; no printed grid, numbers, labels or captions outside the balloons.
+Lettering: every word spelled exactly as given, large, bold and easy to read at a very small size, centered in the upper half of its balloon.
+Background: a real transparent background (alpha channel). Nothing behind or under the objects: no shadow, no floor line, no backdrop, no paper texture outside the objects. The inside of every balloon is opaque cream.
+Avoid: misspelled words, extra words, extra balloons, drop shadows, 3D effects, thin letters.
 ```

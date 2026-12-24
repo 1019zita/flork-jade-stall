@@ -30,7 +30,7 @@ export const DESK = { w: 70, d: 115, h: 50, t: 4 } as const;
 /** 转椅座面高度。 */
 export const SEAT_HEIGHT = 20;
 
-/** 转椅的位置和姿态（以后会滑、会转、会后仰）。 */
+/** 转椅的位置和姿态：坐着的人蹬着它前后滑（{@link rolledChair}），往后靠时靠背跟着仰。 */
 export interface ChairPose {
   /** 底座中心（地面）。 */
   x: number;
@@ -41,9 +41,22 @@ export interface ChairPose {
   recline: number;
 }
 
-export const CHAIR_HOME: ChairPose = { x: -33, z: 19.5, psi: deg(5), recline: 0.06 };
+/**
+ * 家的位置就是敲键盘的距离：再近，近侧那条手臂的肩膀离键盘只剩几个单位，软管手臂缩不了那么短，手指落不到键上；
+ * 再远，从胸前伸出来的远侧手臂又够不着右边的键。
+ */
+export const CHAIR_HOME: ChairPose = { x: -37, z: 19.5, psi: deg(5), recline: 0.06 };
 /** 坐下时身体底边中点落在座面中心往前这么远处。 */
 const SIT_FORWARD = 6;
+
+/** 转椅从家的位置沿它面朝的方向滑了 `roll`（正数往桌子靠，负数往后退），靠背后仰 `recline`。 */
+export function rolledChair(roll: number, recline = CHAIR_HOME.recline): ChairPose {
+  const { x, z, psi } = CHAIR_HOME;
+  return { x: x + roll * Math.cos(psi), z: z + roll * Math.sin(psi), psi, recline };
+}
+
+/** 转椅滑过 1 个单位，坐着的人在屏幕上横着挪多少。 */
+export const ROLL_ACROSS = pj(Math.cos(CHAIR_HOME.psi), 0, Math.sin(CHAIR_HOME.psi)).x - OFFICE_ORIGIN.x;
 
 /** 转椅底座中心着地处（屏幕坐标）：转椅贴图的锚点。 */
 export function chairBase(chair: ChairPose): Vec2 {
@@ -67,19 +80,22 @@ export function deskSpot(across: number, depth: number): { x: number; z: number 
 }
 
 /**
- * 桌上东西的摆放（三维地面坐标）。屏幕上从左到右：他（坐在桌子左头外面）、键盘、鼠标、眼镜（这三样矮，摆在显示器前面）、
- * 显示器后面垂下去的线、杯子、一叠便利贴（笔压在上面）。
+ * 桌上东西的摆放（三维地面坐标）。屏幕上从左到右：眼镜（他右手边、桌子近端的边上）、键盘、鼠标（在键盘右头前面）、
+ * 杯子（在显示器前面）、显示器后面垂下去的线、一叠便利贴（笔压在上面）。
  * 键盘顺着桌子长边斜放在他肚子前面。
+ * 眼镜和杯子他要伸手拿，手臂只有 32 长：眼镜就搁在手边，离镜头比他还近，整个画在他身前（render/office-painter.ts）——
+ * 黑镜框衬着他的白身子才看得清，放到显示器底座前面就只剩两个蓝圆点；杯子滑近一点椅子、稍微弯腰够得到，
+ * 又不能再往左，他趴着睡的时候脑袋和手要落在杯子左边。
  */
 export const KEYBOARD = { x: 3, z: 30, width: 9, length: 30, height: 2.2 } as const;
 export const MONITOR = { x: 24, z: 68, psi: deg(155) } as const;
-export const MOUSE = deskSpot(49.5, 15);
-/** 叠好放在桌上的眼镜（凑近看屏幕时戴上）。 */
-export const GLASSES = deskSpot(61.5, 5);
-export const MUG = deskSpot(90, 25);
+export const MOUSE = deskSpot(42.5, 6);
+/** 叠好放在桌上的眼镜（凑近看屏幕时戴上，见 ./desk-items.ts）。 */
+export const GLASSES = deskSpot(13.2, 7);
+export const MUG = deskSpot(52, 14);
 /** 一叠便利贴（方块，转了一点），笔压在上面：控制台的隐藏入口。 */
 export const NOTE_PAD = { ...deskSpot(109, 50), size: 11, height: 6, psi: deg(12) } as const;
-/** 显示器的线从桌子右侧（X = 桌宽）这里垂下去：在显示器右边、杯子左边的空当里。 */
+/** 显示器的线从桌子右侧（X = 桌宽）这里垂下去：在眼镜右边、便利贴左边的空当里。 */
 const CABLE_DROP_Z = 45;
 
 // ---------------------------------------------------------------------------
@@ -194,7 +210,7 @@ export interface MonitorGeometry {
   plate: Vec2[];
   /** 每根线的控制点（画成平滑曲线）。 */
   cables: Vec2[][];
-  /** 屏幕光：从朝着主角的那条边漏出来。 */
+  /** 屏幕光：从朝着主角的那条边漏出来（颜色跟着屏幕上的状态走，见 ./office-work.ts）。 */
   glow: { c: Vec2; r: number };
 }
 

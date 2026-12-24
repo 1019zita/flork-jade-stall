@@ -1,105 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { Brain } from "../../src/living/behavior/brain";
-import { OfficeRoutine } from "../../src/living/behavior/office-routine";
-import { OfficeAntics, WEARY_ACTION, WEARY_AFTER } from "../../src/living/behavior/office-antics";
-import { Actor } from "../../src/living/cast/actor";
-import { distance, distanceToPolyline, pointInPolygon, wrapAngle, type Vec2 } from "../../src/living/core/math";
-import { Rng } from "../../src/living/core/random";
-import { actorContext } from "../../src/living/motion/action-library";
-import { CharacterMotor } from "../../src/living/motion/motor";
-import type { Frame, View } from "../../src/living/render/compositor";
+import { WEARY_ACTION, WEARY_AFTER } from "../../src/living/behavior/office-antics";
+import { distance, pointInPolygon, wrapAngle, type Vec2 } from "../../src/living/core/math";
+import type { View } from "../../src/living/render/compositor";
 import { artRect, OFFICE_ART, OFFICE_SPRITES, type OfficeArtKey } from "../../src/living/render/office-art";
 import { OfficePainter } from "../../src/living/render/office-painter";
 import { sketchBounds } from "../../src/living/render/office-sketch";
 import type { PaintKit } from "../../src/living/render/stage-painter";
-import { GROUND_OFFSET, SIDES } from "../../src/living/rig/flork-model";
-import { Effects } from "../../src/living/scene/effects";
+import { SIDES } from "../../src/living/rig/flork-model";
 import { OFFICE_CURSOR, OFFICE_SUPPLIES } from "../../src/living/scene/office-supplies";
-import { BACK_MAX_X, OFFICE_FRONT_FLOOR_Y, OFFICE_HOME_FLOOR_Y, OFFICE_RAMP, OfficeScene, type HostLayer } from "../../src/living/scene/office-scene";
-import { CHAIR_HOME, chairBase, chairGeometry, DESK, OFFICE_SET, pj } from "../../src/living/scene/office-set";
+import { BACK_MAX_X, OFFICE_FRONT_FLOOR_Y, OFFICE_HOME_FLOOR_Y, OFFICE_RAMP, type HostLayer } from "../../src/living/scene/office-scene";
+import { CHAIR_HOME, chairBase, chairGeometry, DESK, OFFICE_CAMERA, OFFICE_SET, pj, seatPoint } from "../../src/living/scene/office-set";
 import type { Box } from "../../src/living/scene/props";
-import type { ActorHit, ScreenBounds } from "../../src/living/scene/stage";
-
-const DT = 1 / 120;
-/** 全屏：屏幕比工位宽得多，屏幕地面就是前排。 */
-const SCREEN: ScreenBounds = { left: -300, right: 520, top: -160, floor: OFFICE_FRONT_FLOOR_Y };
-
-function makeWorld(seed = 7, o: { screen?: boolean; autonomy?: boolean; seated?: boolean } = {}) {
-  const scene = new OfficeScene();
-  if (o.screen) scene.screen = { ...SCREEN };
-  const home = scene.home;
-  const motor = new CharacterMotor(scene.environment(), { x: home.x, y: home.floorY - GROUND_OFFSET }, { facing: home.facing, seed });
-  if (o.seated ?? true) motor.seatAt(scene.seat());
-  const rng = new Rng(seed);
-  const effects = new Effects(rng);
-  const host = new Actor("host", motor);
-  const ctx = actorContext(host, scene, effects, rng);
-  const brain = new Brain(ctx, new OfficeRoutine(ctx), (host) => new OfficeAntics(ctx, host));
-  brain.autonomy = o.autonomy ?? true;
-  motor.events.landed = (impact) => brain.landed(impact);
-  // 和应用里一样：身体轮廓 + 四肢。
-  const hit: ActorHit = {
-    body: (p, pad) => {
-      const geo = motor.geometry;
-      if (pointInPolygon(p, geo.contour)) return true;
-      if (pad > 0 && distanceToPolyline(p, geo.contour, true) < pad) return true;
-      const limbPad = geo.lineWidth * 0.5 + pad + 2;
-      return SIDES.some((side) => distanceToPolyline(p, geo.arms[side].points) < limbPad || distanceToPolyline(p, geo.legs[side].points) < limbPad);
-    },
-    arm: (side, p, pad) => distanceToPolyline(p, motor.geometry.arms[side].points) < motor.geometry.lineWidth * 0.5 + pad + 2,
-    holds: () => false,
-  };
-  let time = 0;
-  /** 推进 `seconds` 秒；`each` 在每一步之后调用。 */
-  const step = (seconds: number, each?: () => void): void => {
-    const n = Math.round(seconds / DT);
-    for (let i = 0; i < n; i += 1) {
-      time += DT;
-      brain.update(DT, { cursor: null, cursorIdle: 99, cursorSpeed: 0, overHead: false });
-      host.step(DT);
-      scene.update(DT, motor);
-      effects.update(DT, scene.bounds());
-      each?.();
-    }
-  };
-  const frame = (): Frame<OfficeScene> => ({ host, visitors: [], stage: scene, effects, time, debug: false });
-  /** 拎着头拖到 `to`（分 `steps` 步），然后松手。 */
-  const throwTo = (to: Vec2, steps = 90): void => {
-    const head = { ...motor.geometry.head.top };
-    brain.grabbed(head);
-    for (let i = 1; i <= steps; i += 1) {
-      const t = i / steps;
-      motor.dragTo({ x: head.x + (to.x - head.x) * t, y: head.y + (to.y - head.y) * t });
-      step(DT);
-    }
-    brain.released();
-  };
-  /**
-   * 拎着头甩：抓点先提到 (x, y)，再左右来回甩（振幅 `amp`、周期 `period` 秒），甩到 `until()` 为真或者 `seconds` 秒。
-   * 返回甩了多久。
-   */
-  const swing = (o: { x: number; y: number; amp?: number; period?: number; seconds: number; until?: () => boolean }): number => {
-    const head = { ...motor.geometry.head.top };
-    brain.grabbed(head);
-    const amp = o.amp ?? 60;
-    const period = o.period ?? 0.9;
-    let t = 0;
-    for (let i = 1; i <= 40; i += 1) {
-      motor.dragTo({ x: head.x + (o.x - head.x) * (i / 40), y: head.y + (o.y - head.y) * (i / 40) });
-      step(DT);
-      t += DT;
-    }
-    let phase = 0;
-    while (t < o.seconds && !(o.until?.() ?? false)) {
-      phase += DT;
-      motor.dragTo({ x: o.x + amp * Math.sin((phase / period) * Math.PI * 2), y: o.y });
-      step(DT);
-      t += DT;
-    }
-    return t;
-  };
-  return { scene, motor, host, brain, effects, hit, step, frame, throwTo, swing };
-}
+import { DT, makeWorld, SCREEN } from "./support/office-world";
 
 const centroid = (pts: readonly Vec2[]): Vec2 => ({
   x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
@@ -365,7 +277,8 @@ describe("office: thrown off the chair, he finds his way back", () => {
     expect(path.layers.get("split")!.size).toBe(0);
     expect(w.motor.seated).toBe(true);
     expect(w.scene.hostInFront).toBe(false);
-    expect(Math.abs(w.motor.root.x - w.scene.seat().x)).toBeLessThan(0.01);
+    // 坐在椅子上；椅子可能已经滑去够东西了，人一直在座位上。
+    expect(Math.abs(w.motor.root.x - OFFICE_CAMERA.project(seatPoint(w.scene.chair)).x)).toBeLessThan(0.03);
   };
   /** 他这一刻和桌子那一层重叠的地方，点中的都是桌子（整个在后面）。返回重叠了多少个采样点。 */
   const coveredByDesk = (w: World): number => {

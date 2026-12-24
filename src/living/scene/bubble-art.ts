@@ -2,9 +2,13 @@ import type { Vec2 } from "../core/math";
 import type { Box } from "./props";
 import type { ScreenBounds } from "./stage";
 
-/** bubble_atlas.png 上的源矩形、尾尖（均为像素）和弹出稳定后的显示宽度（世界单位）。 */
-function cell(x: number, y: number, right: number, bottom: number, tipX: number, tipY: number, width: number) {
-  return { x, y, w: right - x, h: bottom - y, anchorX: tipX - x, anchorY: tipY - y, width };
+/** 气泡图集在 SpriteStore 里的键：两个形态共用的（bubble_atlas.png）、工位自己的（office_bubbles.png）。 */
+const SHARED_ATLAS = "bubbleAtlas";
+const OFFICE_ATLAS = "officeBubbles";
+
+/** 图集上的源矩形、尾尖（均为像素）和弹出稳定后的显示宽度（世界单位）。 */
+function cell(x: number, y: number, right: number, bottom: number, tipX: number, tipY: number, width: number, atlas: string = SHARED_ATLAS) {
+  return { atlas, x, y, w: right - x, h: bottom - y, anchorX: tipX - x, anchorY: tipY - y, width };
 }
 
 // 手绘的行距、列宽和尾尖各不相同，保留透明边距，避免缩小时采到邻格。
@@ -40,6 +44,27 @@ export const WORD_BUBBLES = {
   "violet~!": cell(4, 1043, 255, 1231, 28, 1223, 41),
   "two-tone!!": cell(256, 1046, 505, 1231, 276, 1223, 46),
   "…sigh": cell(506, 1045, 748, 1230, 528, 1222, 38),
+  // 工位的气泡：字下面带一个小图案。
+  "bug!?": cell(6, 6, 248, 200, 16, 198, 38, OFFICE_ATLAS),
+  "it works!": cell(267, 6, 510, 201, 278, 200, 44, OFFICE_ATLAS),
+  "ship it!": cell(528, 6, 769, 199, 536, 197, 42, OFFICE_ATLAS),
+  "aha!": cell(789, 6, 1030, 200, 799, 198, 38, OFFICE_ATLAS),
+  "not again…": cell(1050, 6, 1297, 200, 1061, 198, 46, OFFICE_ATLAS),
+  "coffee…": cell(6, 215, 249, 408, 17, 406, 42, OFFICE_ATLAS),
+  "tea time~": cell(267, 215, 512, 409, 279, 407, 44, OFFICE_ATLAS),
+  "ahh~": cell(528, 215, 768, 408, 540, 406, 38, OFFICE_ATLAS),
+  "empty…": cell(789, 215, 1035, 408, 803, 406, 42, OFFICE_ATLAS),
+  "done!": cell(1050, 215, 1295, 408, 1061, 407, 40, OFFICE_ATLAS),
+  "coffee?": cell(6, 424, 255, 619, 18, 616, 42, OFFICE_ATLAS),
+  "lunch?": cell(267, 424, 513, 620, 281, 618, 40, OFFICE_ATLAS),
+  "thx!": cell(528, 424, 769, 618, 540, 616, 36, OFFICE_ATLAS),
+  "shh…": cell(789, 424, 1031, 618, 800, 615, 38, OFFICE_ATLAS),
+  "home!": cell(1050, 424, 1297, 619, 1061, 617, 40, OFFICE_ATLAS),
+  "LGTM!": cell(6, 633, 254, 830, 19, 828, 40, OFFICE_ATLAS),
+  "meeting?": cell(267, 633, 513, 828, 278, 826, 44, OFFICE_ATLAS),
+  "deadline!": cell(528, 633, 773, 829, 540, 827, 46, OFFICE_ATLAS),
+  "one sec…": cell(789, 633, 1036, 827, 803, 825, 44, OFFICE_ATLAS),
+  "bye!": cell(1050, 633, 1295, 829, 1061, 827, 36, OFFICE_ATLAS),
 } as const;
 
 export const DETAIL_BUBBLES = {

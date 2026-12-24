@@ -34,9 +34,8 @@ export class MarksPainter {
     ctx.fillStyle = this.ink;
     const lw = geo.lineWidth;
 
-    const glyph = (amount: number, text: string, x: number, y: number, size: number, rot = 0): void => {
+    const glyph = (amount: number, text: string, x: number, y: number, size: number, rot = 0, p = headPoint(head, x, y)): void => {
       if (amount < 0.02) return;
-      const p = headPoint(head, x, y);
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(rot * head.mirror);
@@ -76,11 +75,14 @@ export class MarksPainter {
       }
     }
 
-    // zzz —— 困倦：从头顶前方缓缓升起、变大、淡出。
+    // zzz —— 困倦：从头顶前方缓缓升起、变大、淡出。飘总是往上飘，不跟着头歪（趴着睡时头是斜着的）。
     if (marks.zzz > 0.02) {
       for (let i = 0; i < 3; i += 1) {
         const phase = (time * 0.45 + i / 3) % 1;
-        glyph(marks.zzz * (1 - phase) * 1.4, "z", 18 + phase * 16, -30 - phase * 22, 7 + phase * 6, -0.2);
+        const x = 18 + phase * 16;
+        const y = -30 - phase * 22;
+        const at = { x: head.center.x + head.scale * x * head.mirror, y: head.center.y + head.scale * y };
+        glyph(marks.zzz * (1 - phase) * 1.4, "z", x, y, 7 + phase * 6, -0.2, at);
       }
     }
 
