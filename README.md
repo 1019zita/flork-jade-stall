@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/1019zita/flork-jade-stall/releases/tag/v0.2.1"><b>⬇️ 下载 v0.2.1 · Windows / Mac</b></a>
+  <a href="https://github.com/1019zita/flork-jade-stall/releases/tag/v1.0.0"><b>⬇️ 下载 1.0 正式版 · Windows / Mac</b></a>
   &nbsp;·&nbsp;
   <a href="https://1019zita.github.io/flork-jade-stall/"><b>🌐 网页里先围观</b></a>
   &nbsp;·&nbsp;
@@ -64,7 +64,7 @@
 
 **转圈彩蛋**　把 Flork 拎到屏幕底边，等它连续转上 10 秒。掉下来的小石子会越来越多，最后飞出一块巨石，落地时连摊子和桌上的工具都会跟着震。松手后，转晕的老板会扶膝吐一道彩虹，擦擦嘴再歇一会儿。
 
-连点摊位前那块 “browse freely” 小招牌 **5 下**，会弹出 Flork 控制台：
+**摊位的控制台**　连点摊位前那块 “browse freely” 小招牌 **5 下**，会弹出 Flork 控制台：
 
 - **营业**：13 种结果分支可以单独挑出来看样张（原石 → 打灯 → 擦窗 → 切开 → 每种成品）；点一下，它就当场换成这块料。还能指定做成什么、一步步推营业流程，或者快进 ×6 看它一口气做完。
 - **闲置**：吹口哨、伸懒腰、晃腿、打瞌睡……和营业分开放。
@@ -76,32 +76,53 @@
 
 再连点 5 下，或者点右上角的 ×，就收起来。
 
-**另一面**　控制台最底下有一行「翻面」：摆摊 | 上班。点一下，整个摊子像张卡片一样翻过去。背面还是它，换了一种活法：坐在工位上写代码的程序员。
+**另一面：程序员 Flork**　控制台最底下有一行「翻面」：摆摊 | 上班。点一下「上班」，整个摊子像张卡片一样翻过去。背面还是它，换了一种活法：坐在工位上写代码的程序员。
 
 <p align="center"><img src="docs/images/flip.gif" width="640" alt="摊子像卡片一样翻过去，背面是坐在工位上的程序员 Flork；它一愣，竖起手指：嘘"></p>
 
-- 自己写代码、撞上 bug、戴上眼镜凑近了找、改好了交工单；困了喝咖啡，实在顶不住就趴桌上睡。
-- 它和几个朋友一起照看着一个公益服务器，隔几分钟就有人来串门：送咖啡、击掌、挤一起看片子、喊吃饭。
-- 甩它会掉一地文具。甩久了会怎样，自己试。
-- 活没干完就睡着了、你又好几分钟没动鼠标的时候，会发生点什么。
-- 翻过去以后，这一面就停在那一刻：石头切到一半、客人话说到一半，翻回来接着演。下次打开还是你离开时的那一面。
-- 工位的隐藏入口是桌上那叠便利贴，也是连点 5 下。
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/office-bug.png" width="400" alt="戴着眼镜、抱着胳膊盯屏幕，屏幕泛着红光"><br>撞上难找的 bug，戴上眼镜也没看明白</td>
+    <td align="center"><img src="docs/images/office-coffee.png" width="400" alt="端着热咖啡，舒服得眯起眼"><br>先来口热咖啡，说不定就想通了</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/office-film.png" width="400" alt="戴毛线帽的朋友抱着爆米花，Flork 张嘴接住一颗"><br>朋友抱着爆米花来串门，挤一起看片子</td>
+    <td align="center"><img src="docs/images/office-tickets.png" width="400" alt="头上长着小苗的实习生又送来一摞工单，Flork 大吃一惊"><br>实习生又搬来一摞工单：“one more…”</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/office-party.png" width="400" alt="三个朋友举着礼花筒，彩纸满天飞"><br>上线了！大家举着礼花筒冲进来庆祝</td>
+    <td align="center"><img src="docs/images/office-nap.png" width="400" alt="趴在桌上睡着了"><br>写着写着，就趴下了</td>
+  </tr>
+</table>
 
-（发布页的 v0.2.1 还没有这一面，[网页版](https://1019zita.github.io/flork-jade-stall/?dev)里可以翻。）
+- **一整套上班流程**：敲代码 → 冒出 bug → 戴上眼镜凑近了找 → 改好 → 交工单。中间喝咖啡、续茶、靠着椅背晃，实在顶不住就趴桌上睡。
+- **常有人来串门**：它和几个朋友一起照看着一个公益服务器，隔几分钟就有人过来：送咖啡、碰杯、击掌、看片子、折只纸飞机约饭、喊下班；也会指出 bug、抱着电脑来求助、交工单、庆祝上线。来的人一样能戳、能拎、能扔。
+- **甩它会掉一地文具**：签字笔、便签纸、废纸团、曲别针，甚至订书机。甩久了会怎样，自己试。
+- **还有一段隐藏剧情**：活没干完就睡着了、你又好几分钟没动鼠标的时候，会发生点什么。
+
+**工位的控制台**　入口换成了桌上那叠便利贴，也是连点 **5 下**：
+
+- **闲置**：干活（敲代码、来个难找的 bug、交工单……）、歇口气（续杯咖啡、续杯茶、趴桌上睡……）、找乐子，都能直接点。
+- **来客**：朋友们多久来一次，从勿扰到热闹；也可以现在就点名叫一位来。等不及看隐藏剧情的话，按钮也在这一页。
+- **表情**、**设置**和摊位那边一样。想回去摆摊，还是点最底下那行「翻面」。
+
+<p align="center"><img src="docs/images/control-panel-office.png" width="640" alt="工位的控制台，翻到来客页；旁边一位朋友刚给 Flork 送来咖啡"></p>
+
+翻过去以后，另一面就停在那一刻：石头切到一半、客人话说到一半，翻回来接着演。下次打开还是你离开时的那一面。
 
 </details>
 
 ## 下载安装
 
-从 [v0.2.1 发布页](https://github.com/1019zita/flork-jade-stall/releases/tag/v0.2.1) 或下表选一个文件即可。无需安装 Node.js、pnpm、Rust 或编译工具。
+从 [1.0 正式版发布页](https://github.com/1019zita/flork-jade-stall/releases/tag/v1.0.0) 或下表选一个文件即可。无需安装 Node.js、pnpm、Rust 或编译工具。
 
 | 平台 | 直接下载 | 打开方式 |
 |---|---|---|
-| Windows 10 / 11 x64 | [**离线免安装版 EXE**](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.1/FlorkPet_0.2.1_Windows_x64_offline.exe) | 双击运行。若缺少 WebView2，确认后从内置离线包安装运行时，再自动打开桌宠。 |
-| Windows 10 / 11 x64 | [轻量版 EXE](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.1/FlorkPet_0.2.1_Windows_x64.exe) | 已有 WebView2 时可直接运行。若缺少，按提示从微软下载安装，装好后再打开桌宠。 |
-| Windows 10 / 11 x64 | [离线安装版 EXE](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.1/FlorkPet_0.2.1_Windows_x64_offline-setup.exe) | 常规安装，适合希望保留快捷方式和卸载入口的用户。 |
-| macOS 13+，Apple 芯片或 Intel | [**通用版 DMG**](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.1/FlorkPet_0.2.1_macOS_universal.dmg) | 打开磁盘映像，把 FlorkPet 拖进「应用程序」后打开。使用系统自带的 WebKit。 |
-| macOS 13+，Apple 芯片或 Intel | [通用版 ZIP](https://github.com/1019zita/flork-jade-stall/releases/download/v0.2.1/FlorkPet_0.2.1_macOS_universal.app.zip) | 在 Mac 上解压后打开 FlorkPet.app。与磁盘映像中的 App 相同。 |
+| Windows 10 / 11 x64 | [**离线免安装版 EXE**](https://github.com/1019zita/flork-jade-stall/releases/download/v1.0.0/FlorkPet_1.0.0_Windows_x64_offline.exe) | 双击运行。若缺少 WebView2，确认后从内置离线包安装运行时，再自动打开桌宠。 |
+| Windows 10 / 11 x64 | [轻量版 EXE](https://github.com/1019zita/flork-jade-stall/releases/download/v1.0.0/FlorkPet_1.0.0_Windows_x64.exe) | 已有 WebView2 时可直接运行。若缺少，按提示从微软下载安装，装好后再打开桌宠。 |
+| Windows 10 / 11 x64 | [离线安装版 EXE](https://github.com/1019zita/flork-jade-stall/releases/download/v1.0.0/FlorkPet_1.0.0_Windows_x64_offline-setup.exe) | 常规安装，适合希望保留快捷方式和卸载入口的用户。 |
+| macOS 13+，Apple 芯片或 Intel | [**通用版 DMG**](https://github.com/1019zita/flork-jade-stall/releases/download/v1.0.0/FlorkPet_1.0.0_macOS_universal.dmg) | 打开磁盘映像，把 FlorkPet 拖进「应用程序」后打开。使用系统自带的 WebKit。 |
+| macOS 13+，Apple 芯片或 Intel | [通用版 ZIP](https://github.com/1019zita/flork-jade-stall/releases/download/v1.0.0/FlorkPet_1.0.0_macOS_universal.app.zip) | 在 Mac 上解压后打开 FlorkPet.app。与磁盘映像中的 App 相同。 |
 
 Windows 版未签名。Mac 版只有本地签名，未通过 Apple 公证。系统可能会提示无法验证开发者，请先核对下载来源和发布页上的 SHA-256 校验值。Mac 首次打开受阻时可参考 [Apple 的说明](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)。
 
@@ -173,6 +194,7 @@ src/shell/    窗口外壳：Tauri / 浏览器（穿透、光标）
 src-tauri/    Rust：铺满工作区、后端光标流、托盘
 tests/living/ 测试：运动不变量、营业全流程、手肘和膝盖的朝向、省电前后画面一致……
 assets/props/ 道具图和气泡贴图
+assets/office/ 工位布景、配件和气泡贴图
 ```
 
 ## 已知小毛病
@@ -198,11 +220,11 @@ assets/props/ 道具图和气泡贴图
 **Flork's Jade Stall** is a tiny desktop pet for Windows and macOS. Flork runs a jade-gambling stall at the bottom of your screen. It restocks rough stones, checks them with a flashlight, grinds a window, cuts them open and carves whatever it finds into bangles, pendants, rings or a jade cabbage. Imperial green makes it cheer. A cracked dud gets a rain cloud.
 
 - See [published builds](https://github.com/1019zita/flork-jade-stall/releases/latest), or [watch it in your browser](https://1019zita.github.io/flork-jade-stall/) ([with the control panel open](https://1019zita.github.io/flork-jade-stall/?dev)).
-- For [v0.2.1](https://github.com/1019zita/flork-jade-stall/releases/tag/v0.2.1), double-click the Windows x64 offline EXE or drag the universal macOS 13+ app from the DMG into Applications. Windows builds are unsigned. Mac builds are ad-hoc signed and have no Apple notarization.
+- For [version 1.0](https://github.com/1019zita/flork-jade-stall/releases/tag/v1.0.0), double-click the Windows x64 offline EXE or drag the universal macOS 13+ app from the DMG into Applications. Windows builds are unsigned. Mac builds are ad-hoc signed and have no Apple notarization.
 - Hold Flork at the bottom of the screen for ten seconds of spinning to discover a surprise.
 - Hover its head to pet it, click to poke it, drag it to pick it up and fling it across the screen, drag the table to move the stall. Quit from the tray or menu bar icon.
 - Psst: tap the little "browse freely" sign five times for a hidden control panel. Pick any of the 13 outcomes, see every stage and product, and make Flork work through it (or fast-forward ×6).
-- Flork has another side. The switch in the bottom row of that panel (摆摊 | 上班, "stall | work") turns the whole set over like a card: on the back it's a programmer who fixes bugs, runs on coffee, naps on the desk and looks after a community server with a few friends who keep dropping by. The side you turn away from stands still until you turn it back. (Not in the v0.2.1 builds yet; [the web version](https://1019zita.github.io/flork-jade-stall/?dev) has it.)
+- Flork has another side. The switch in the bottom row of that panel (摆摊 | 上班, "stall | work") turns the whole set over like a card: on the back it's a programmer who fixes bugs, runs on coffee, naps on the desk and looks after a community server with a few friends who keep dropping by. The side you turn away from stands still until you turn it back. Over there, the panel hides behind five taps on the sticky notes.
 - Nothing is pre-drawn: the body is a set of parameters simulated at 120 Hz and drawn on a canvas every frame. Each stone is sampled once, so the flashlight glow, the window, the cut face and the finished piece always agree.
 - Developers can run `pnpm install && pnpm tauri dev` with Node 24, pnpm and Rust.
 
