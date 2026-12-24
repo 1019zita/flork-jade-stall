@@ -72,9 +72,22 @@
 - **表情**：十几种表情随便换。
 - **设置**：像素风、线条抖动、省电开关，还有运行状态。
 
-<p align="center"><img src="docs/images/control-panel.png" width="640" alt="Flork 控制台：挑结果分支、看样张、指定成品"></p>
+<p align="center"><img src="docs/images/control-panel.png" width="640" alt="Flork 控制台：挑结果分支、看样张、指定成品，最底下一行是翻面"></p>
 
 再连点 5 下，或者点右上角的 ×，就收起来。
+
+**另一面**　控制台最底下有一行「翻面」：摆摊 | 上班。点一下，整个摊子像张卡片一样翻过去。背面还是它，换了一种活法：坐在工位上写代码的程序员。
+
+<p align="center"><img src="docs/images/flip.gif" width="640" alt="摊子像卡片一样翻过去，背面是坐在工位上的程序员 Flork；它一愣，竖起手指：嘘"></p>
+
+- 自己写代码、撞上 bug、戴上眼镜凑近了找、改好了交工单；困了喝咖啡，实在顶不住就趴桌上睡。
+- 它和几个朋友一起照看着一个公益服务器，隔几分钟就有人来串门：送咖啡、击掌、挤一起看片子、喊吃饭。
+- 甩它会掉一地文具。甩久了会怎样，自己试。
+- 活没干完就睡着了、你又好几分钟没动鼠标的时候，会发生点什么。
+- 翻过去以后，这一面就停在那一刻：石头切到一半、客人话说到一半，翻回来接着演。下次打开还是你离开时的那一面。
+- 工位的隐藏入口是桌上那叠便利贴，也是连点 5 下。
+
+（发布页的 v0.2.1 还没有这一面，[网页版](https://1019zita.github.io/flork-jade-stall/?dev)里可以翻。）
 
 </details>
 
@@ -141,7 +154,7 @@ pnpm package:mac
 | `?jade` | 13 种料从看石、开窗、切面到成品的对照表 |
 | `?style=pixel` | 像素风 |
 | `?debug` | 显示骨架和命中框 |
-| `?form=office` | 程序员工位（B 形态，还在做：它和几个朋友一起照看着一个公益服务器，自己写代码、改 bug、喝咖啡、趴桌上睡，隔几分钟就有人来串门；活没干完就睡着了、你又不在的时候，会发生点什么） |
+| `?form=office` | 直接翻到另一面：程序员工位（`?form=stall` 是赌石摊） |
 
 ## 目录
 
@@ -154,7 +167,7 @@ src/living/
   jade/       玉料：单次抽样、13 种结果、19 道配方、成品形状
   scene/      摊位、工位、道具、凳子、特效
   render/     Canvas 画家，外加省电用的“画面签名”
-  app/        主循环、帧节拍、窗口与鼠标
+  app/        主循环、两面和翻面、帧节拍、窗口与鼠标
   devtools/   控制台、表情和玉料图鉴
 src/shell/    窗口外壳：Tauri / 浏览器（穿透、光标）
 src-tauri/    Rust：铺满工作区、后端光标流、托盘
@@ -189,6 +202,7 @@ assets/props/ 道具图和气泡贴图
 - Hold Flork at the bottom of the screen for ten seconds of spinning to discover a surprise.
 - Hover its head to pet it, click to poke it, drag it to pick it up and fling it across the screen, drag the table to move the stall. Quit from the tray or menu bar icon.
 - Psst: tap the little "browse freely" sign five times for a hidden control panel. Pick any of the 13 outcomes, see every stage and product, and make Flork work through it (or fast-forward ×6).
+- Flork has another side. The switch in the bottom row of that panel (摆摊 | 上班, "stall | work") turns the whole set over like a card: on the back it's a programmer who fixes bugs, runs on coffee, naps on the desk and looks after a community server with a few friends who keep dropping by. The side you turn away from stands still until you turn it back. (Not in the v0.2.1 builds yet; [the web version](https://1019zita.github.io/flork-jade-stall/?dev) has it.)
 - Nothing is pre-drawn: the body is a set of parameters simulated at 120 Hz and drawn on a canvas every frame. Each stone is sampled once, so the flashlight glow, the window, the cut face and the finished piece always agree.
 - Developers can run `pnpm install && pnpm tauri dev` with Node 24, pnpm and Rust.
 
