@@ -67,11 +67,11 @@ export const LAYOUT = {
   minX: 45,
   maxX: 262,
   /**
-   * 桌子后面右端的小板凳（老板坐着等客）。贴图 small_stool.png（290×223）：
+   * 桌子后面右端的小板凳（老板坐着等客）。贴图 small_stool.png（696×535）：
    * `base` 前腿着地处、`seat` 凳面中心（坐下时身体底边中点落在这里），均为图像像素。
    * 凳子一半露在桌布外面：坐着时能看见凳子和悬空的腿。
    */
-  stool: { at: { x: 249, y: FLOOR_Y }, scale: 0.24, base: { x: 148, y: 195 }, seat: { x: 145, y: 60 } },
+  stool: { at: { x: 249, y: FLOOR_Y }, scale: 0.1, base: { x: 355, y: 468 }, seat: { x: 348, y: 144 } },
   /** A 字招牌立在桌子左前方的地上。 */
   sign: { at: { x: 44, y: tableY(667) }, scale: 0.09, base: { x: 205, y: 318 } },
   /** 原石放在桌上的位置（底部中心）：前排右侧。 */

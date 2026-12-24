@@ -189,7 +189,7 @@ export class Compositor<S extends Stage = Stage> {
     frame: Frame<S>,
     actor: Actor,
     arm: (side: Side) => void,
-    { skip = drawAll, backing, worn }: ActorLayers = {},
+    { skip = drawAll, backing, rim, worn }: ActorLayers = {},
   ): void {
     const { time } = frame;
     const geo = actor.motor.geometry;
@@ -201,7 +201,7 @@ export class Compositor<S extends Stage = Stage> {
       ctx.clip();
     }
     ctx.globalCompositeOperation = "source-atop";
-    this.painter.legHalo(ctx, geo, time);
+    this.painter.legHalo(ctx, geo, time, rim);
     ctx.restore();
     this.painter.legs(ctx, geo, time);
     const inFront = (side: Side) => geo.arms[side].front || (side === "R" && spin?.phase === "wipe");

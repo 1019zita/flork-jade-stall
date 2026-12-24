@@ -15,11 +15,12 @@
 | `guest_*.png` | 同事带来的东西（笔记本、一摞文件、纸飞机、礼炮、公文包） | carry（一张图画五样，再切开） |
 | `mug_star.png` | 同事自己的杯子（和咖啡杯是一对） | guest |
 | `visitor_bubbles.png` | 来访时说的十二句（图集） | talk2 |
+| `assets/props/small_stool.png`、`table_gray_cloth.png` | 赌石摊的凳子和桌子（照原来的图重画） | stool、table |
 
 ## 做法
 
 1. **结构参考**：用代码草图（`src/living/render/office-sketch.ts`）按游戏里的镜头（偏航 36°、俯视 4°、正交）把每件东西单独画出来，白底、粗墨线、平涂。生图模型照它的视角、轮廓和比例画。
-2. **画风参考**：`assets/props/small_stool.png`、`table_gray_cloth.png`、`spray_bottle.png`，再加一张照同样画风先试画的杯子。
+2. **画风参考**：`assets/props/small_stool.png`、`table_gray_cloth.png`（都是重画以前的）、`spray_bottle.png`，再加一张照同样画风先试画的杯子。
 3. **出图**：Codex 自带的 `image_gen`（GPT 生图），一次一张，直接出透明底。提示词见下面，第 1 张输入图是结构参考，第 2–5 张是画风参考。
 4. **抠图和对位**：
    - alpha 低于 10 的像素清零（去掉一圈淡淡的光晕），去掉零星的小点；
@@ -288,4 +289,40 @@ row 3: "so full~" - an empty rice bowl with chopsticks laid across it; "carry on
 Composition/framing: all balloons about the same size, the tail at the bottom left of every balloon, wide transparent gaps between balloons, nothing cropped, no overlap; no printed grid, numbers, labels or captions outside the balloons.
 Lettering: every word spelled exactly as given, large, bold and easy to read at a very small size, centered in the upper half of its balloon.
 Avoid: misspelled words, extra words, extra balloons, drop shadows, 3D effects, thin letters.
+```
+
+### stool、table
+
+赌石摊的凳子和桌子（`assets/props/`）。原来两张都是小图放大的：凳子边上有抠图留下的白边，腿中间那块窟窿也没抠掉；桌子的线又粗又糊。照原来的图重画，视角、轮廓、比例都不变。
+
+- **结构参考**就是原来那张；凳子先把两条腿之间的窟窿挖空，提示词里再强调一遍那里是透的。
+- **画风参考**用线条清楚的那几张（工位的桌子和转椅、摊位的招牌）。
+- **对位**：按轮廓重合度（IoU）放回原来的轮廓上。桌子的画布和落点一点没变；凳子存成每个世界单位 10 像素（原来只有 4 像素左右），`LAYOUT.stool`（`src/living/scene/stall-scene.ts`）里的几个数跟着换算。
+
+坐在凳子上时，腿线外面衬的那一圈从纸色换成凳面自己的浅木色，不然新凳子上还是会露出两条白边。
+
+```text
+Asset type: transparent PNG sprite of a small wooden stool for a small hand-drawn desktop-pet game
+Input images:
+- Image 1: STRUCTURE reference: an old, blurry, low-resolution drawing of the stool with a ragged, badly cut edge. Keep its viewpoint, silhouette, proportions, position and size on the canvas and its parts exactly, but draw it fresh, sharp and clean.
+- Images 2, 3, 4 and 5: STYLE references from the same game (crayon outline, soft watercolor fill, short white highlight strokes). Do not copy their objects.
+Primary request: redraw the stool of Image 1 as a crisp, high-resolution illustration in the style of Images 2-5.
+Subject: one small round wooden stool: a thick round seat seen slightly from above and tilted a little exactly as in Image 1, three short splayed legs with rounded feet visible at the front left, front middle and right, the short piece of the fourth leg just visible behind, and one round stretcher bar between the two left legs. Light warm brown wood, a slightly lighter edge at the upper left of the seat, a few short dark strokes on the seat, a soft darker tone on the legs right under the seat.
+Important: every gap between the legs is an open hole you can see through: above the stretcher bar, below it, and between the middle and the right leg there is nothing but transparency, never white or cream paint.
+Outline: one clean black crayon line of even weight, clearly thinner than in Image 1 (about 34 pixels wide on this canvas), solid black without white scratches at its outer edge.
+Composition/framing: a single object, fully visible, same place and size on the canvas as in Image 1.
+Avoid: white or light halos around the outline, white paint in the gaps between the legs, a ragged edge, text, extra objects, drop shadows, perspective distortion, changing the viewpoint, changing the number of legs.
+```
+
+```text
+Asset type: transparent PNG sprite of a market-stall table for a small hand-drawn desktop-pet game
+Input images:
+- Image 1: STRUCTURE reference: the old drawing of the table, which was blown up from a tiny picture, so its lines are coarse and blurry. Keep its viewpoint, silhouette, proportions, position and size on the canvas exactly, but draw it fresh and sharp.
+- Images 2, 3, 4 and 5: STYLE references from the same game: match their line weight, sharpness and watercolor texture. Do not copy their objects.
+Primary request: redraw the table of Image 1 as a crisp, high-resolution illustration in the style of Images 2-5.
+Subject: one low table completely covered by a plain grey-mauve tablecloth. The flat top is seen slightly from above as a wide trapezoid; one long, nearly straight dark line across the cloth marks the front edge of the table top, exactly as high as in Image 1; below it the cloth hangs down in a few soft folds and ends in a gently wavy hem. Two short light wooden legs stick out under the hem at the left and at the right. The table top is empty.
+Colors: soft warm grey with a hint of mauve, the top a little lighter than the hanging front, a few pale darker watercolor blotches, light tan wooden legs with a small white highlight.
+Outline: black crayon outline of even weight, much finer than in Image 1 (about 15 pixels wide on this canvas); the fold lines inside are thinner, dark grey, tapering at their ends. Crisp edges, no blur, no white scratches in the outline.
+Composition/framing: a single object, fully visible, same place and size on the canvas as in Image 1.
+Avoid: thick rope-like outlines, blur, white halos, text, patterns on the cloth, objects on the table, drop shadows, perspective distortion, changing the viewpoint or the height of the front edge line.
 ```

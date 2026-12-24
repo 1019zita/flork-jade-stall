@@ -10,6 +10,8 @@ import { drawSprite } from "./sprite-draw";
 import type { PaintKit, SignatureSink, StageGuides, StagePainter } from "./stage-painter";
 
 const LENS_ZOOM = 1.75;
+/** 腿压在凳子上时的衬边：凳面自己的浅木色（贴图里亮的那一成）。 */
+const STOOL_RIM = "#dac3b5";
 
 /**
  * 赌石摊的画法：角色各层与桌子、道具、光束、镜片按深度穿插。
@@ -64,11 +66,11 @@ export class StallPainter implements StagePainter<StallScene> {
     // 影子：落在他正下方的地面上（摊位后排或屏幕地面）。
     kit.shadow(host);
 
-    // 桌子后面右端的小板凳（在角色身后、桌子后面）。腿压在凳子上的地方先垫一道纸色衬边。
+    // 桌子后面右端的小板凳（在角色身后、桌子后面）。腿压在凳子上的地方先垫一道浅木色的衬边。
     const stool = LAYOUT.stool;
     drawSprite(ctx, kit.sprites.get("stool"), { x: stool.at.x + shk.x * 1.2, y: stool.at.y + shk.y * 1.2 }, stool.base, stool.scale, shkA);
     // 伸到桌面上的手、举着放大镜的手不在这一层。
-    kit.actor(host, drawArm, { skip: (side) => scene.handOver[side] || side === magnifierHand });
+    kit.actor(host, drawArm, { skip: (side) => scene.handOver[side] || side === magnifierHand, rim: STOOL_RIM });
 
     // 桌子与招牌。
     if (shaking) {

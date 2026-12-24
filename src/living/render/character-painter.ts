@@ -63,26 +63,26 @@ export class CharacterPainter {
   }
 
   /**
-   * 腿的纸色衬边（比墨线粗）。合成器只把它画在凳子上（source-atop）：
+   * 腿的浅色衬边（比墨线粗）。合成器只把它画在凳子上（source-atop）：
    * 坐着时腿线压在凳子的轮廓线上，有了衬边两套线才分得开；画在别处会在桌面背景上露白边，所以不画。
    */
-  legHalo(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, time: number): void {
-    this.halo(ctx, geo, geo.legs.L, 101, time);
-    this.halo(ctx, geo, geo.legs.R, 103, time);
+  legHalo(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, time: number, color = this.style.paper): void {
+    this.halo(ctx, geo, geo.legs.L, 101, time, color);
+    this.halo(ctx, geo, geo.legs.R, 103, time, color);
   }
 
   /** 手臂的纸色衬边：黑线伸到深色的东西（显示器）前面时垫上它，才看得清手在比划什么。由场景画在那件东西的范围里。 */
   armHalo(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, side: Side, time: number): void {
-    this.halo(ctx, geo, geo.arms[side], ARM_SALT[side], time);
+    this.halo(ctx, geo, geo.arms[side], ARM_SALT[side], time, this.style.paper);
   }
 
-  /** 顺着手、腿的线（连同抖动）描一遍粗一圈的纸色。 */
-  private halo(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, limb: LimbGeometry, salt: number, time: number): void {
+  /** 顺着手、腿的线（连同抖动）描一遍粗一圈的浅色。 */
+  private halo(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, limb: LimbGeometry, salt: number, time: number, color: string): void {
     const frame = this.frame(time);
     const amp = this.style.boil * geo.head.scale;
     prepare(ctx);
-    strokePolyline(ctx, wobblePoints(limb.points, null, amp, frame, salt), geo.lineWidth * 2.7, this.style.paper);
-    for (const [a, b] of limb.tips) strokePolyline(ctx, wobblePoints([a, b], null, amp * 0.6, frame, salt + 5), geo.lineWidth * 2.6, this.style.paper);
+    strokePolyline(ctx, wobblePoints(limb.points, null, amp, frame, salt), geo.lineWidth * 2.7, color);
+    for (const [a, b] of limb.tips) strokePolyline(ctx, wobblePoints([a, b], null, amp * 0.6, frame, salt + 5), geo.lineWidth * 2.6, color);
   }
 
   arm(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, side: Side, time: number): void {
