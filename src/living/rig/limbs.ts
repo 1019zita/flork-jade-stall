@@ -112,16 +112,19 @@ export function chooseBend(previous: number, root: Vec2, target: Vec2, preferred
 export type Segment = [Vec2, Vec2];
 
 /**
- * Flork 的三指手：三根从手腕放射的短线。`grip` 0 张开 → 1 握紧，`spread` 额外张开（惊讶/挥手）。
+ * Flork 的三指手：三根从手腕放射的短线。`grip` 0 张开 → 1 握紧，`spread` 额外张开（惊讶/挥手），
+ * `point` 0 → 1 只竖着中间那根，另外两根蜷起来（“嘘”）。
  */
-export function handProngs(end: Vec2, angle: number, grip: number, spread: number, scale: number, mirror: number): Segment[] {
+export function handProngs(end: Vec2, angle: number, grip: number, spread: number, scale: number, mirror: number, point = 0): Segment[] {
   const fan = lerp(0.72, 0.34, clamp(grip, 0, 1)) * (0.75 + 0.5 * clamp(spread, 0, 1.5));
   const shrink = lerp(1, 0.62, clamp(grip, 0, 1));
+  const alone = clamp(point, 0, 1);
+  const curled = lerp(1, 0.3, alone);
   // 母版手指长度约 6、6.4、4.1；外侧手指稍长。
   const prongs: Array<[number, number]> = [
-    [-fan * mirror, 5.6],
-    [0.08 * mirror, 6.3],
-    [fan * 1.05 * mirror, 4.6],
+    [-fan * mirror, 5.6 * curled],
+    [0.08 * mirror, lerp(6.3, 8.2, alone)],
+    [fan * 1.05 * mirror, 4.6 * curled],
   ];
   return prongs.map(([offset, len]) => {
     const a = angle + offset;

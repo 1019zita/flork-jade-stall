@@ -2,6 +2,7 @@ import * as lib from "../motion/action-library";
 import type { Script } from "../motion/actions";
 import * as office from "../motion/office-actions";
 import type { OfficeContext } from "../motion/office-actions";
+import { discover } from "../motion/office-discover";
 import type { IdleOption, Routine } from "./routine";
 
 /** 工位形态可从控制台直接触发的动作。 */
@@ -29,13 +30,18 @@ const isPerformable = (name: string): name is OfficePerformable => (OFFICE_PERFO
 
 /**
  * 工位上的活。不是固定的流程，是看眼下的状态挑（{@link OfficeRoutine.next}）：
- * 手里还端着杯子（被打断了）就接着喝、接着去续，要么先放好；眼镜用完了摘掉；困得不行、又没人理就趴下睡；困了喝口咖啡（空了去续；有同事在就先忍着）；
+ * 一觉醒来不对劲就先看看是怎么回事；
+ * 手里还端着杯子（被打断了）就接着喝、接着去续，要么先放好；胳膊上搭着同事的外套就接着去还；眼镜用完了摘掉；
+ * 困得不行、又没人理就趴下睡；困了喝口咖啡（空了去续；有同事在就先忍着）；
  * 报错了改 bug（要凑近看的戴眼镜）；写完了交工单；都没有就接着写代码。
  */
-export type OfficeStep = "putBack" | "glassesOff" | "nap" | "refill" | "sip" | "debug" | "fix" | "ship" | "code";
+export type OfficeStep = "discover" | "putBack" | "glassesOff" | "nap" | "refill" | "sip" | "debug" | "fix" | "ship" | "code";
 
 /** 多久没人理他（秒），他才敢趴下睡。 */
 const QUIET = 25;
+/** 趴着睡的时候光标凑到多近（世界单位）会惊醒。 */
+const AWAKE_NEAR = { nap: 58 } as const;
+const AWAKE_AT_NOTHING = { nap: 0 } as const;
 
 /**
  * 程序员的一天：写代码、撞上 bug、改 bug、喝咖啡、犯困、交工单，一直循环下去。
@@ -43,8 +49,6 @@ const QUIET = 25;
  */
 export class OfficeRoutine implements Routine<OfficeStep> {
   readonly idleOptions: readonly IdleOption[];
-  /** 趴桌上睡得沉：光标要凑到脸跟前才惊醒，在旁边的窗口里干活不会吵到他。 */
-  readonly naps = { nap: 58 } as const;
   private quiet = 0;
 
   constructor(private readonly ctx: OfficeContext) {
@@ -56,8 +60,19 @@ export class OfficeRoutine implements Routine<OfficeStep> {
     ];
   }
 
+  /** 趴桌上睡得沉：光标要凑到脸跟前才惊醒，在旁边的窗口里干活不会吵到他。同事正替他干活的时候怎么凑都不醒（同事会冲你“嘘”）。 */
+  get naps(): Readonly<Record<string, number>> {
+    return this.ctx.stage.helping ? AWAKE_AT_NOTHING : AWAKE_NEAR;
+  }
+
   openingRest(): number {
     return this.ctx.rng.range(2.5, 4.5);
+  }
+
+  /** 睡着的时候有人来过，他还没发现。 */
+  pressing(): OfficeStep | null {
+    const { surprise, helping } = this.ctx.stage;
+    return surprise && !helping ? "discover" : null;
   }
 
   tick(_dt: number, quiet: number): void {
@@ -65,9 +80,12 @@ export class OfficeRoutine implements Routine<OfficeStep> {
   }
 
   next(): OfficeStep {
+    const pressing = this.pressing();
+    if (pressing) return pressing;
     const { motor, stage } = this.ctx;
     const { work, mug, glasses } = stage;
     if (mug.heldBy(motor)) return mug.empty ? "refill" : work.thirsty ? "sip" : "putBack";
+    if (stage.coatOn(motor)) return "refill";
     const { bug } = work;
     // 有同事在（或者正走过来）：不趴下睡，也不走开。
     const company = stage.company?.busy ?? false;
@@ -82,6 +100,8 @@ export class OfficeRoutine implements Routine<OfficeStep> {
   work(step: OfficeStep): Script {
     const { ctx } = this;
     switch (step) {
+      case "discover":
+        return discover(ctx);
       case "putBack":
         return office.putMugBack(ctx);
       case "glassesOff":

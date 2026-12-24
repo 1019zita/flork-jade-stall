@@ -21,3 +21,14 @@ export function drawSprite(
   ctx.drawImage(sprite.image, -anchor.x, -anchor.y);
   ctx.restore();
 }
+
+/** 把图集里的一格（像素：左上角、边长）的正中放到世界点 `at`，按 `scale` 缩放、`angle` 旋转。 */
+export function drawCell(ctx: CanvasRenderingContext2D, sprite: Sprite, cell: { x: number; y: number; size: number }, at: Vec2, scale: number, angle = 0): void {
+  const { x, y, size } = cell;
+  ctx.save();
+  ctx.translate(at.x, at.y);
+  if (angle) ctx.rotate(angle);
+  ctx.scale(scale, scale);
+  ctx.drawImage(sprite.image, x, y, size, size, -size / 2, -size / 2, size, size);
+  ctx.restore();
+}

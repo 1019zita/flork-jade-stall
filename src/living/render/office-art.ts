@@ -36,6 +36,12 @@ import filesUrl from "../../../assets/office/guest_files.png";
 import planeUrl from "../../../assets/office/guest_plane.png";
 import popperUrl from "../../../assets/office/guest_popper.png";
 import bagUrl from "../../../assets/office/guest_bag.png";
+import monitorFrontUrl from "../../../assets/office/monitor_front.png";
+import coatArmUrl from "../../../assets/office/coat_arm.png";
+import coatBackUrl from "../../../assets/office/coat_back.png";
+import coatChairUrl from "../../../assets/office/coat_chair.png";
+import nightNotesUrl from "../../../assets/office/night_notes.png";
+import nightBubblesUrl from "../../../assets/office/night_bubbles.png";
 import visitorBubblesUrl from "../../../assets/office/visitor_bubbles.png";
 import type { Vec2 } from "../core/math";
 import { CHAIR_HOME, chairBase, chairFlip, DESK, GLASSES, KEYBOARD, MONITOR, NOTE_PAD, OFFICE_SET, pj, ROLL_ACROSS, type ChairPose } from "../scene/office-set";
@@ -65,6 +71,22 @@ export interface ArtPlacement {
 
 const H = DESK.h;
 
+/**
+ * 转过来正对镜头的显示器（隐藏剧情里同事把它转向自己，见 scene/desk-gear.ts）：和背面那张同一个锚点。
+ * `screen` 是屏幕的四个角（贴图像素，左上起顺时针），代码画在这里面。
+ */
+export const MONITOR_FRONT: ArtPlacement & { readonly screen: readonly Vec2[] } = {
+  sprite: "officeMonitorFront",
+  anchor: pj(MONITOR.x, H, MONITOR.z),
+  box: { x: -21.38, y: -42.28, w: 42.8, h: 43.6 },
+  screen: [
+    { x: 48, y: 53 },
+    { x: 391, y: 41 },
+    { x: 392, y: 298 },
+    { x: 48, y: 310 },
+  ],
+};
+
 export const OFFICE_ART: Partial<Record<OfficeArtKey, ArtPlacement>> = {
   /** 锚点：桌子左前脚着地处（三维原点）。 */
   desk: { sprite: "officeDesk", anchor: pj(0, 0, 0), box: { x: -0.59, y: -57.71, w: 124.92, h: 61.58 } },
@@ -85,7 +107,8 @@ export const OFFICE_ART: Partial<Record<OfficeArtKey, ArtPlacement>> = {
  * 贴图要加载的文件：布景（键和 {@link OFFICE_ART} 里的 `sprite` 对应）、戴在脸上的眼镜和茶杯（scene/desk-items.ts）、
  * 甩他时掉出来的文具（scene/office-supplies.ts 的清单）、彩蛋里他攥住的那支手绘光标，
  * 工位的气泡（scene/bubble-art.ts，两张图集）和敲键盘蹦出来的小字（scene/typing-pops.ts），
- * 还有来串门的同事戴的（scene/wear.ts）、带来的东西（scene/guest-props.ts）。
+ * 来串门的同事戴的（scene/wear.ts）、带来的东西（scene/guest-props.ts），
+ * 还有隐藏剧情里的：转过来的显示器（{@link MONITOR_FRONT}）、外套和便利贴（scene/night-kit.ts）、说的话。
  */
 export const OFFICE_SPRITES: Readonly<Record<string, string>> = {
   officeDesk: deskUrl,
@@ -127,6 +150,12 @@ export const OFFICE_SPRITES: Readonly<Record<string, string>> = {
   guestPlane: planeUrl,
   guestPopper: popperUrl,
   guestBag: bagUrl,
+  officeMonitorFront: monitorFrontUrl,
+  coatArm: coatArmUrl,
+  coatBack: coatBackUrl,
+  coatChair: coatChairUrl,
+  nightNotes: nightNotesUrl,
+  nightBubbles: nightBubblesUrl,
 };
 
 /** 贴图在世界里占的框（锚点放在 `at`）。 */

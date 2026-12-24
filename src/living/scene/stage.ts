@@ -17,6 +17,8 @@ export interface Stage {
   screen: ScreenBounds | null;
   /** 彩蛋：被巨石震飞之后的恢复过程。地面、画法、命中测试都要看它。 */
   spinRecovery: SpinRecovery | null;
+  /** 屏幕前的人（由应用每步更新）：戏里要看他在不在、鼠标凑过来没有。 */
+  readonly viewer: Viewer;
   /** 场景在屏幕上怎么摆。 */
   readonly frame: StageFrame;
   /** 角色的家：起始位置、朝向、活动范围。 */
@@ -87,6 +89,14 @@ export interface ScreenBounds {
   top: number;
   /** 屏幕地面（工作区底边）的世界 y。 */
   floor: number;
+}
+
+/** 屏幕前的人，只能从鼠标看出来。 */
+export interface Viewer {
+  /** 鼠标在哪儿（世界坐标，可能在窗口外面）；还不知道是 null。 */
+  cursor: Vec2 | null;
+  /** 鼠标多久没动过了（秒）；还不知道就当人在，是 0。 */
+  idle: number;
 }
 
 /** 被巨石震飞后落在场景前排，擦完嘴再从侧面绕回去。 */

@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { distance, mix, pointInPolygon, type Vec2 } from "../../src/living/core/math";
 import { Rng } from "../../src/living/core/random";
-import { keyAt, SLEEP_FPS, TYPE_FPS } from "../../src/living/motion/office-actions";
+import { SLEEP_FPS, TYPE_FPS } from "../../src/living/motion/office-actions";
 import type { View } from "../../src/living/render/compositor";
 import { OFFICE_SPRITES } from "../../src/living/render/office-art";
 import { OfficePainter } from "../../src/living/render/office-painter";
 import type { ActorLayers, PaintKit } from "../../src/living/render/stage-painter";
 import { BODY_HEIGHT, EYES, NECK_HEIGHT, SIDES, type Side } from "../../src/living/rig/flork-model";
 import { onHead } from "../../src/living/rig/solve";
+import { keyAt } from "../../src/living/scene/desk-gear";
 import { MUG_SIPS, MUG_SPRITES, WORN_GLASSES } from "../../src/living/scene/desk-items";
 import { OFFICE_HOME_FLOOR_Y } from "../../src/living/scene/office-scene";
 import { deskTopYAtFloor, KEYBOARD, OFFICE_CAMERA, seatPoint } from "../../src/living/scene/office-set";

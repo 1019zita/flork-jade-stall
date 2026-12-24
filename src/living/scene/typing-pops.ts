@@ -47,7 +47,7 @@ const DRIFT_DRAG = 0.9;
 const POP_IN = 0.12;
 const FADE_OUT = 0.32;
 
-/** 键盘上方：字从这里往上冒（世界坐标）。 */
+/** 键盘上方（键盘在他跟前时）：字从这里往上冒（世界坐标）。 */
 const OVER_KEYS: Vec2 = (() => {
   const mid = pj(KEYBOARD.x + KEYBOARD.width / 2, DESK.h + KEYBOARD.height, KEYBOARD.z + KEYBOARD.length / 2);
   return { x: mid.x + 7, y: mid.y - 13 };
@@ -66,12 +66,19 @@ export function popLook(p: TypingPop): { scale: number; alpha: number } {
 
 export class TypingPops {
   readonly items: TypingPop[] = [];
+  /** 键盘被拉走了多远（见 ./desk-gear.ts）：字从键盘现在的地方往上冒。 */
+  shift: Vec2 = { x: 0, y: 0 };
+
+  /** 键盘上方现在在哪儿。 */
+  private get over(): Vec2 {
+    return { x: OVER_KEYS.x + this.shift.x, y: OVER_KEYS.y + this.shift.y };
+  }
 
   /** 蹦一个拟声词；`hard` 是重重敲了一下（回车）。 */
   word(rng: Rng, hard = false): void {
     this.push({
       cell: hard ? "clackBig" : rng.pick(WORDS),
-      pos: { x: OVER_KEYS.x + rng.range(-3, 9), y: OVER_KEYS.y - rng.range(0, 9) },
+      pos: { x: this.over.x + rng.range(-3, 9), y: this.over.y - rng.range(0, 9) },
       vel: { x: rng.range(-2, 4), y: rng.range(-9, -5) },
       angle: rng.range(-0.2, 0.2),
       size: hard ? 1 : rng.range(0.72, 0.86),
@@ -85,7 +92,7 @@ export class TypingPops {
   symbol(rng: Rng): void {
     this.push({
       cell: rng.pick(SYMBOLS),
-      pos: { x: OVER_KEYS.x + rng.range(-2, 12), y: OVER_KEYS.y + rng.range(-3, 4) },
+      pos: { x: this.over.x + rng.range(-2, 12), y: this.over.y + rng.range(-3, 4) },
       vel: { x: rng.range(2, 9), y: rng.range(-20, -14) },
       angle: rng.range(-0.25, 0.25),
       size: rng.range(0.66, 0.86),
@@ -106,7 +113,7 @@ export class TypingPops {
       this.push({
         // 隔一个取一个：图集里符号是单数个，四个不会重样。
         cell: SYMBOLS[(first + i * 2) % SYMBOLS.length],
-        pos: { ...OVER_KEYS },
+        pos: this.over,
         vel: { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed },
         angle: rng.range(-0.3, 0.3),
         size: rng.range(0.78, 0.9),

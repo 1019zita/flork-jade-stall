@@ -3,6 +3,7 @@ import {
   CHAIR_HOME,
   chairGeometry,
   INK,
+  monitorCables,
   OFFICE_SET,
   type ChairGeometry,
   type MugGeometry,
@@ -70,9 +71,9 @@ export function monitor(ctx: CanvasRenderingContext2D): void {
   polygon(ctx, m.plate, "#4a4f56", INK, 0.9);
 }
 
-/** 显示器后面垂到地上的两根线。 */
-export function cables(ctx: CanvasRenderingContext2D): void {
-  for (const cable of OFFICE_SET.monitor.cables) curve(ctx, cable, 1.7, INK);
+/** 显示器后面垂到地上的两根线（`turn`：显示器转到哪边了）。 */
+export function cables(ctx: CanvasRenderingContext2D, turn = 1): void {
+  for (const cable of turn === 1 ? OFFICE_SET.monitor.cables : monitorCables(turn)) curve(ctx, cable, 1.7, INK);
 }
 
 export function keyboard(ctx: CanvasRenderingContext2D): void {
@@ -216,9 +217,12 @@ export function notePad(ctx: CanvasRenderingContext2D): void {
   segment(ctx, n.pen.tip, 2.2, "#c94c4c");
 }
 
-/** 屏幕的光从朝着主角的那条边漏出来：颜色是屏幕上的状态（写着是蓝的、报错红、修好了绿），`level` 是亮度（0–1）。 */
-export function glow(ctx: CanvasRenderingContext2D, rgb: readonly [number, number, number], level: number): void {
-  const { c, r } = OFFICE_SET.monitor.glow;
+/**
+ * 屏幕的光从朝着主角的那条边漏出来：颜色是屏幕上的状态（写着是蓝的、报错红、修好了绿），`level` 是亮度（0–1）。
+ * 显示器转过来的时候光从别处来（`c`）。
+ */
+export function glow(ctx: CanvasRenderingContext2D, rgb: readonly [number, number, number], level: number, c: Vec2 = OFFICE_SET.monitor.glow.c): void {
+  const { r } = OFFICE_SET.monitor.glow;
   const grad = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
   const color = rgb.map((v) => Math.round(v)).join(", ");
   grad.addColorStop(0, `rgba(${color}, ${level.toFixed(3)})`);

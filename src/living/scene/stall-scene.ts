@@ -7,7 +7,7 @@ import type { RecipeId, ResultId } from "../jade/catalog";
 import { createStone, type JadeStone, type WindowVerdict } from "../jade/material";
 import { JadePiece } from "../jade/piece";
 import { Prop, type Box, type PropSpec, type ToolId } from "./props";
-import type { ActorHit, FrontBlock, ScreenBounds, SpinRecovery, Stage, StageFrame, StageHit, StageHome } from "./stage";
+import type { ActorHit, FrontBlock, ScreenBounds, SpinRecovery, Stage, StageFrame, StageHit, StageHome, Viewer } from "./stage";
 
 /**
  * 摊位场景布局（世界单位 = 母版 SVG 单位）。
@@ -389,6 +389,7 @@ export class StallScene implements Stage {
   /** 全屏时的屏幕范围（世界坐标）；null = 只有摊位那么大的旧窗口。 */
   screen: ScreenBounds | null = null;
   spinRecovery: SpinRecovery | null = null;
+  readonly viewer: Viewer = { cursor: null, idle: 0 };
 
   bounds(): ScreenBounds {
     return this.screen ?? STALL_WINDOW;

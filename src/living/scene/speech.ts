@@ -2,7 +2,7 @@ import { Dyn1, SPRING } from "../core/dynamics";
 import type { BubbleSprite, BubbleText } from "./bubble-art";
 import type { Prop } from "./props";
 
-/** 气泡里装什么：贴图气泡、手写文字气泡，或者放大展示一件工件。 */
+/** 气泡里装什么：贴图气泡、手写文字气泡，或者放大展示一件东西（工件、便利贴）。 */
 export interface Utterance {
   sprite?: BubbleSprite;
   text?: BubbleText;
@@ -13,7 +13,7 @@ export interface Bubble {
   /** 贴图气泡或手写文字气泡。 */
   sprite: BubbleSprite | null;
   text: BubbleText | null;
-  /** 气泡里放大展示的工件（切面、成品）。 */
+  /** 气泡里放大展示的东西：工件（切面、成品）、便利贴。 */
   piece: Prop | null;
   pop: Dyn1;
   age: number;

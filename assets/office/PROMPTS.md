@@ -16,6 +16,10 @@
 | `guest_*.png` | 同事带来的东西（笔记本、一摞文件、纸飞机、礼炮、公文包） | carry（一张图画五样，再切开） |
 | `mug_star.png` | 同事自己的杯子（和咖啡杯是一对） | guest |
 | `visitor_bubbles.png` | 来访时说的十二句（图集） | talk2 |
+| `monitor_front.png` | 转过来的显示器（正面，屏幕空着） | front |
+| `coat_*.png` | 隐藏剧情里的外套：盖在背上、搭在椅背上、搭在胳膊上 | coat（一张图画三样，再切开） |
+| `night_notes.png` | 同事留下的十二款便利贴（图集） | notes |
+| `night_bubbles.png` | 隐藏剧情里说的八句（图集） | talk3 |
 | `assets/props/small_stool.png`、`table_gray_cloth.png` | 赌石摊的凳子和桌子（照原来的图重画） | stool、table |
 
 ## 做法
@@ -313,6 +317,85 @@ Subjects, as laid out in Image 1:
 Viewpoint: flat, straight-on, no perspective.
 Composition/framing: the two objects do not touch; every object fully visible; no printed grid, numbers, labels or captions.
 Avoid: text, letters, logos, a person, a neck, extra ribbons, extra objects, drop shadows, perspective distortion, bending the strip, tapering the strip.
+```
+
+### front
+
+隐藏剧情里，来帮忙的同事会把显示器转过来，这时候才看得见屏幕。结构参考是代码画的正面草图，画风参考里有背面那张，要求看着是同一台。对位和前面一样，和背面用同一个锚点。
+
+屏幕要空着：四个角在出好的图上量（`MONITOR_FRONT`，`src/living/render/office-art.ts`），代码一行行怎么从红变绿由程序画在里面。
+
+```text
+Asset type: transparent PNG sprite of a computer monitor for a small hand-drawn desktop-pet game (the same monitor as in Image 2, turned round so that its screen faces us)
+Input images:
+- Image 1: STRUCTURE reference: a flat vector sketch of the exact object, viewpoint, proportions and orientation to keep.
+- Image 2: the same monitor seen from behind, from the same game: same hand, same dark grey plastic, same outline weight, same stand and foot.
+- Images 3 and 4: STYLE references only (black crayon outline, soft watercolor fill, short white highlight strokes). Do not copy their objects.
+Primary request: redraw the monitor of Image 1 as a hand-drawn illustration in the style of Images 2-4.
+Subject: one flat computer monitor on a small stand with a flat foot, seen from the front at a slight angle exactly as in Image 1: a dark grey frame of even width around a large, completely empty, very dark blue-black screen, and a thin side edge visible on the left. The screen is switched off: one flat, even dark color from edge to edge, no reflections on it.
+Viewpoint: copy Image 1 exactly: orthographic, the top and bottom edges rise slightly to the right, the vertical edges are vertical.
+Composition/framing: a single object, fully visible, same place and size on the canvas as in Image 1.
+Color palette: dark slate grey plastic, very dark blue-black screen.
+Avoid: anything on the screen (no code, no icons, no text, no glare, no gradient), logos, buttons with symbols, a keyboard, cables, extra objects, drop shadows, perspective distortion, rounded modern bezels, changing the viewpoint.
+```
+
+### coat
+
+同一件外套的三个样子，画在一张图里，颜色和布料才对得上。结构参考按游戏里真正用到的姿势画：盖在背上的那件，照他趴着睡的那一刻的身体轮廓；搭在椅背上的那件，照椅背的位置；搭在胳膊上的那件，照小臂的位置。三个定位点从参考图换算过来，写在 `src/living/scene/night-kit.ts`。
+
+两只手捏着肩膀提在身前的样子没有单独画，用的就是搭在椅背上的那张。
+
+```text
+Asset type: transparent PNG sprite sheet of ONE hooded sweater (hoodie) in three situations, for a small hand-drawn desktop-pet game; it will be cut into three separate sprites that are drawn on top of a white cartoon character and a chair
+Input images:
+- Image 1: STRUCTURE reference sheet: flat vector placeholder sketches of the three drawings with the exact shapes, proportions, orientation, sizes and positions to keep. The flat shapes are only placeholders for the drawing style.
+- Images 2, 3, 4 and 5: STYLE references only (black crayon outline, soft watercolor fill, short white highlight strokes). Do not copy their objects.
+Primary request: redraw the three drawings of Image 1 in the style of Images 2-5: every time the same soft muted-teal hoodie with darker teal ribbed cuffs and hem and a darker teal lining in the hood. Keep each drawing's position, size, silhouette and orientation on the sheet exactly.
+Subjects, as laid out in Image 1:
+1. left, large: the hoodie laid like a blanket over the round back of someone who is slumped forward asleep to the right (the sleeper is NOT drawn): the bunched hood lies at the upper right, the back of the hoodie falls in one long curve down to the lower left and ends in the ribbed hem; one empty sleeve hangs loosely down in front. A few soft fold lines follow the curve.
+2. top right: the same hoodie hung over the back of a chair, seen from the front at an angle (the chair is NOT drawn): hood on top, both empty sleeves hanging straight down at the sides, ribbed hem at the bottom.
+3. bottom right: the same hoodie folded once and hanging over a forearm (the arm is NOT drawn): a soft drooping bundle with one sleeve and its cuff hanging down in front.
+Viewpoint: copy Image 1: flat, no perspective.
+Composition/framing: keep the three drawings separate with wide transparent gaps around each; everything fully visible; no overlap; no printed grid, numbers, labels or captions.
+Avoid: a person, a body, a face, hands, an arm, a chair, a hanger, a zipper, a print, text, letters, logos, drawstrings longer than the hood, extra objects, drop shadows, merging the drawings together.
+```
+
+### notes
+
+十二款便利贴，一张图画完，拼成 4 × 3 的图集（一格 150 像素，格子之间空 10 像素）。纸和折角参考甩他时掉出来的那几张便利贴。上面的画要粗：贴在显示器上只有二十来个像素大。
+
+```text
+Asset type: transparent PNG sprite sheet of twelve sticky notes with little doodles for a small hand-drawn desktop-pet game; it will be cut into twelve separate sprites and shown very small
+Input images:
+- Image 1: LAYOUT reference sheet: twelve square sticky notes in 4 columns and 3 rows with the exact paper colors, positions and folded lower right corner to keep. The printed words are only labels that name the doodle; replace each word by the doodle described below.
+- Images 2 and 3: two blank sticky notes from the same game: same paper, same outline, same folded corner.
+- Image 4: STYLE reference only.
+Primary request: redraw the twelve notes of Image 1 in the exact style of Images 2 and 3, each with ONE big, bold, simple doodle drawn with a thick black marker and one or two flat accent colors, filling most of the paper, easy to recognise at 24 pixels.
+Doodles, left to right, top to bottom:
+row 1: yellow paper - a big red heart; pink paper - a bold green check mark with the hand-lettered word "fixed!" under it; blue paper - three black letters "zZz" rising to the right; green paper - a thumbs-up hand.
+row 2: yellow paper - a white coffee mug with two curls of steam; pink paper - a simple cat face with whiskers; blue paper - a big yellow five-pointed star; green paper - a small red beetle with a black cross through it.
+row 3: yellow paper - a smiling orange sun with short rays; pink paper - a flower with five white petals and a yellow middle; blue paper - a yellow crescent moon with one tiny star; green paper - the hand-lettered sign "+1".
+Composition/framing: all notes the same size, upright, wide transparent gaps between them, nothing cropped, no overlap; no printed grid, numbers, labels or captions outside the notes.
+Avoid: other words, misspelled words, thin lines, small details, pins, tape, extra notes, drop shadows, 3D effects.
+```
+
+### talk3
+
+隐藏剧情里说的八句。做法和 talk2 相同，画风参考用来访的那张气泡图集。
+
+```text
+Asset type: transparent PNG sprite sheet of eight speech balloons for a small hand-drawn desktop-pet game set in an office; it will be cut into eight separate sprites
+Input images:
+- Image 1: LAYOUT reference sheet: eight balloons in 4 columns and 2 rows with the exact words, positions and tail direction to keep. The font is a placeholder, and each small grey empty square marks the place of a little drawing described below; do not draw the squares.
+- Image 2: STYLE reference: the existing balloon sheet of the same game. The new balloons belong to the same set. Match it closely: the same cream paper balloon, the same thick wobbly black crayon outline, the same small pointed tail at the bottom left, the same black brush lettering, the same little drawings under the words with short soft sky-blue accent strokes around them.
+- Image 3: STYLE reference only for the crayon and watercolor texture.
+Primary request: draw the eight balloons of Image 1 in the exact style of Image 2.
+Balloons, left to right, top to bottom. The word in quotes is the exact lettering; after it comes the little drawing under the word:
+row 1: "aww~" - two small red hearts; "all green?!" - three green check marks in a row; "oops..." - one big blue sweat drop; "who?" - a grey footprint pair.
+row 2: "mmh..." - a small white pillow; "hehe" - a yellow sticky note with a red heart; "nighty~" - a yellow crescent moon and a tiny star; "stuck..." - a tiny grey keyboard.
+Composition/framing: all balloons about the same size, the tail at the bottom left of every balloon, wide transparent gaps between balloons, nothing cropped, no overlap; no printed grid, numbers, labels or captions outside the balloons.
+Lettering: every word spelled exactly as given, large, bold and easy to read at a very small size, centered in the upper half of its balloon.
+Avoid: misspelled words, extra words, extra balloons, drop shadows, 3D effects, thin letters.
 ```
 
 ### stool、table

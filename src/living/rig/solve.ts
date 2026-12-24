@@ -185,7 +185,7 @@ export function solveCharacter(pose: Pose, deformer = new BodyDeformer()): Chara
       end: arm.end,
       endAngle: arm.endAngle,
       reached: arm.reached,
-      tips: handProngs(arm.end, arm.endAngle + turn, pose.grip[side], pose.spread[side], s, mirror),
+      tips: handProngs(arm.end, arm.endAngle + turn, pose.grip[side], pose.spread[side], s, mirror, pose.point[side]),
       front: !tucked && !pose.behind[side],
     };
 

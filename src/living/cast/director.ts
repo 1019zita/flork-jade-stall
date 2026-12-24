@@ -81,6 +81,8 @@ export const DEFAULT_VISIT_STYLE: VisitStyle = { first: 15, between: [20, 45], p
 export interface Look {
   readonly scale?: number;
   readonly wear?: readonly WearSpec[];
+  /** 被戳了说什么（正踮着脚怕吵醒人的，只敢嘘你）；不给就越戳越凶。 */
+  readonly retort?: BubbleText;
 }
 
 interface Visitor<S extends Stage> {
@@ -96,6 +98,8 @@ interface Visitor<S extends Stage> {
   glance: Vec2 | null;
   /** 这一次被拎起来已经抗议过了。 */
   protested: boolean;
+  /** 见 {@link Look.retort}。 */
+  readonly retort?: BubbleText;
 }
 
 /**
@@ -212,7 +216,9 @@ export class Director<S extends Stage = Stage> {
     const actor = new Actor(`${role}-${this.count}`, motor);
     if (look.wear) actor.outfit = new Outfit(look.wear);
     const ctx = actorContext(actor, stage, this.host.effects, new Rng(seed ^ 0x2545f491));
-    const visitor: Visitor<S> = { actor, ctx, exit: from, age: 0, leaving: false, pokes: 0, sincePoke: Infinity, glance: null, protested: false };
+    const visitor: Visitor<S> = {
+      actor, ctx, exit: from, age: 0, leaving: false, pokes: 0, sincePoke: Infinity, glance: null, protested: false, retort: look.retort,
+    };
     motor.events.landed = (impact, at) => this.landed(visitor, impact, at);
     this.cast.push(visitor);
     this.visitors.push(actor);
@@ -257,7 +263,7 @@ export class Director<S extends Stage = Stage> {
       return;
     }
     motor.setMark(visitor.pokes === 1 ? "question" : "exclaim", 1);
-    speech.say({ text: visitor.pokes === 1 ? "…?" : visitor.pokes === 2 ? "hey!" : "!!!" }, 1.2);
+    speech.say({ text: visitor.retort ?? (visitor.pokes === 1 ? "…?" : visitor.pokes === 2 ? "hey!" : "!!!") }, 1.2);
   }
 
   /** 拎起来了：他的戏到此为止（收尾在脚本的 finally 里，主角那一段跟着停），手里的东西攥着不放。 */

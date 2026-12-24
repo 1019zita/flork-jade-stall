@@ -76,12 +76,16 @@ export class OfficeWork {
   shipped = 0;
   sinceShip = Number.POSITIVE_INFINITY;
   mood: ScreenMood = "code";
+  /** 趁他睡着，同事替他把活干完了：屏幕一直绿着，等他醒来看见（{@link seen}）。 */
+  gift = false;
 
   /** 困意、咖啡劲（0–1）。 */
   fatigue: number;
   caffeine = 0.12;
   /** 正趴着睡：困意在退（动作里设，收尾时清掉）。 */
   asleep = false;
+  /** 睡着多久了（秒）；醒着是 0。 */
+  slept = 0;
   /** 正摸鱼：屏幕上放着片子（见 {@link slack}）。 */
   slacking = false;
 
@@ -159,9 +163,47 @@ export class OfficeWork {
       this.ticket = { lines, bugs: [...bugs.slice(0, this.solved), extra, ...bugs.slice(this.solved)] };
     }
     this.mood = "error";
+    this.gift = false;
     this.tries = 0;
     this.idea = false;
     this.light.kick(3);
+  }
+
+  /**
+   * 趁他睡着，同事替他改：一共 `steps` 步，刚做完第 `step` 步（从 1 数）。bug 一个个改掉，没写完的行也跟着写完，
+   * 剩下的摊到剩下的步数里；做完最后一步屏幕变绿，一直绿到他看见。中途走了，做到哪儿算哪儿。
+   * 屏幕上没有报错就先报一个：总得有毛病可改。
+   */
+  assist(step: number, steps: number): void {
+    if (!this.bug) this.raise();
+    const { lines, bugs } = this.ticket;
+    const share = 1 / Math.max(1, steps - step + 1);
+    this.sinceStroke = 0;
+    this.light.kick(1.4);
+    this.written += (lines - this.written) * share;
+    if (step < steps) {
+      // 最后一个 bug 留到最后一步：没改完就一直红着。
+      this.solved = Math.min(bugs.length - 1, this.solved + Math.round((bugs.length - this.solved) * share));
+      return;
+    }
+    this.written = lines;
+    this.solved = bugs.length;
+    this.tries = 0;
+    this.idea = false;
+    this.mood = "fixed";
+    this.gift = true;
+  }
+
+  /** 他看见屏幕全绿了：从现在起照常，过几秒就回到平常的样子。 */
+  seen(): void {
+    if (!this.gift) return;
+    this.gift = false;
+    this.fixedLeft = FIXED_FOR;
+  }
+
+  /** 有人动了键盘、动了显示器：暗下去的屏幕亮起来。 */
+  rouse(): void {
+    this.sinceStroke = 0;
   }
 
   /** 试着改一次。返回改对没有；改对了屏幕变绿。 */
@@ -185,6 +227,7 @@ export class OfficeWork {
 
   /** 交掉这张，抽下一张。 */
   ship(): void {
+    this.gift = false;
     this.shipped += 1;
     this.sinceShip = 0;
     this.ticket = this.draw(false);
@@ -263,10 +306,11 @@ export class OfficeWork {
     this.sinceStroke += dt;
     this.sinceShip += dt;
     this.caffeine *= Math.pow(0.5, dt / CAFFEINE_HALF_LIFE);
+    this.slept = this.asleep ? this.slept + dt : 0;
     if (this.asleep) this.fatigue = Math.max(0, this.fatigue - dt * REST_RATE);
     else if (working) this.fatigue = clamp01(this.fatigue + (dt / TIRED_IN) * (1 - CAFFEINE_HOLD * this.caffeine));
 
-    if (this.mood === "fixed") {
+    if (this.mood === "fixed" && !this.gift) {
       this.fixedLeft -= dt;
       if (this.fixedLeft <= 0) this.mood = "code";
     }

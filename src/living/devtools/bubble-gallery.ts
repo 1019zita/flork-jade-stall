@@ -19,7 +19,7 @@ import { StallPainter } from "../render/stall-painter";
 
 interface BubbleEntry {
   id: string;
-  group: "A · 手绘图标" | "B · 手写台词" | "C · 玉料特写" | "D · 工位台词" | "E · 串门台词";
+  group: "A · 手绘图标" | "B · 手写台词" | "C · 玉料特写" | "D · 工位台词" | "E · 串门台词" | "F · 隐藏剧情台词";
   title: string;
   note: string;
   content: { sprite?: BubbleSprite; text?: BubbleText; piece?: "cut" | "product" };
@@ -88,6 +88,14 @@ export const ENTRIES: readonly BubbleEntry[] = [
   { id: "#59", group: "E · 串门台词", title: "carry on", note: "老板看完了", content: { text: "carry on" } },
   { id: "#60", group: "E · 串门台词", title: "let go!", note: "来的人被拎起来", content: { text: "let go!" } },
   { id: "#61", group: "E · 串门台词", title: "typo!", note: "一眼看出写错了", content: { text: "typo!" } },
+  { id: "#62", group: "F · 隐藏剧情台词", title: "aww~", note: "给他盖外套 / 看完便利贴", content: { text: "aww~" } },
+  { id: "#63", group: "F · 隐藏剧情台词", title: "stuck…", note: "键盘压在他脸底下", content: { text: "stuck…" } },
+  { id: "#64", group: "F · 隐藏剧情台词", title: "mmh…", note: "他在睡梦里哼哼", content: { text: "mmh…" } },
+  { id: "#65", group: "F · 隐藏剧情台词", title: "hehe", note: "贴完便利贴偷笑", content: { text: "hehe" } },
+  { id: "#66", group: "F · 隐藏剧情台词", title: "nighty~", note: "溜走前回头", content: { text: "nighty~" } },
+  { id: "#67", group: "F · 隐藏剧情台词", title: "oops…", note: "被当场撞见", content: { text: "oops…" } },
+  { id: "#68", group: "F · 隐藏剧情台词", title: "all green?!", note: "醒来发现全改好了", content: { text: "all green?!" } },
+  { id: "#69", group: "F · 隐藏剧情台词", title: "who?", note: "四下找是谁来过", content: { text: "who?" } },
 ];
 
 export function makeSamplePiece(kind: "cut" | "product", id: ResultId = "imperial_round"): JadePiece {

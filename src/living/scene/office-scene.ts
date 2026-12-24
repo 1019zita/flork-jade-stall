@@ -7,8 +7,10 @@ import type { SpriteStore } from "../render/images";
 import { chairArtPoint, hitArt, OFFICE_ART, unturnedChairPoint, type OfficeArtKey } from "../render/office-art";
 import { spriteHit } from "../render/images";
 import { GROUND_OFFSET, SIDES, type Side } from "../rig/flork-model";
+import { CodeScreen, DeskKeyboard, DeskMonitor } from "./desk-gear";
 import { Glasses, Mug } from "./desk-items";
 import type { Files } from "./guest-props";
+import { ArmHoodie, NoteBoard, StickyNote, type Hoodie } from "./night-kit";
 import {
   CHAIR_HOME,
   chairBase,
@@ -28,7 +30,7 @@ import {
 import { OFFICE_CURSOR, type GrabbedCursor } from "./office-supplies";
 import { OfficeWork } from "./office-work";
 import { boxOf, type Box, type Prop } from "./props";
-import type { ActorHit, FrontBlock, ScreenBounds, SpinRecovery, Stage, StageFrame, StageHit, StageHome } from "./stage";
+import type { ActorHit, FrontBlock, ScreenBounds, SpinRecovery, Stage, StageFrame, StageHit, StageHome, Viewer } from "./stage";
 import { TypingPops } from "./typing-pops";
 
 /**
@@ -121,6 +123,16 @@ const EXIT_OFFSET = 46;
 /** 他松手之后，攥过的那支光标多久淡出（秒）。 */
 const CURSOR_FADE = 0.6;
 
+/** 他睡着的时候有人来过。 */
+export interface Surprise {
+  /** 当时屏幕前没人：他就一直睡到你回来，好让你看见他醒来的样子。 */
+  readonly unseen: boolean;
+  /** 他已经醒过神来了（被打断以后接着看，不再愣一遍）。 */
+  roused: boolean;
+  /** 他醒的时候人还在，当面撞见了：不用再纳闷是谁。 */
+  met: boolean;
+}
+
 /** 主角和桌子那一层的前后：整个在前、从中间切开（坐着）、整个在后（站在家那一排）。 */
 export type HostLayer = "front" | "split" | "behind";
 
@@ -191,10 +203,12 @@ export class OfficeScene implements Stage {
   /**
    * 整只画在桌子那一层前面的手：捏着眼镜的那只。眼镜搁在他和镜头之间的桌边，刚拿起来、快放下时比桌面分界线还低，
    * 跟着他切成两半的话下半截会被桌子挡住。敲键盘、拿杯子的手在分界线以上，用不着。
+   * 捏着便利贴的也是：举在屏幕的光前面看，再贴到显示器朝着镜头的背面上。
    */
   readonly handOver: Record<Side, boolean> = { L: false, R: false };
   screen: ScreenBounds | null = null;
   spinRecovery: SpinRecovery | null = null;
+  readonly viewer: Viewer = { cursor: null, idle: 0 };
   sprites: SpriteStore | null = null;
   /** 场景时钟（秒）。 */
   time = 0;
@@ -209,6 +223,19 @@ export class OfficeScene implements Stage {
   pile: Files | null = null;
   /** 会被拿起来的东西：杯子、眼镜，还有来串门的同事带来的（{@link bring}）。 */
   private readonly items: Prop[] = [this.mug, this.glasses];
+  /** 显示器、键盘：平常就是布景，趁他睡着来帮忙的同事会把它们转过去、拉过去。 */
+  readonly monitor = new DeskMonitor();
+  readonly keyboard = new DeskKeyboard();
+  /** 显示器转过来以后，屏幕上看得见的那几行代码。 */
+  readonly code = new CodeScreen();
+  /** 攒下来的便利贴，贴在显示器背后的边上。 */
+  readonly notes: NoteBoard;
+  /** 同事盖在他背上的外套：他一醒就滑到椅背上，下回去续杯时搭着带走还掉。没有是 null。 */
+  hoodie: Hoodie | null = null;
+  /** 有同事正趁他睡着替他干活：这时他不会自己醒，光标凑到跟前也惊不醒他（同事会冲着光标“嘘”）。 */
+  helping = false;
+  /** 睡着的时候有人来过，他还没发现：醒了先看看是怎么回事（motion/office-discover.ts）。没有是 null。 */
+  surprise: Surprise | null = null;
   /** 安排来访的导演（开演时记下）：有同事在的时候他不趴下睡、也不走开去续杯（behavior/office-routine.ts）。 */
   company: { readonly busy: boolean } | null = null;
   /** 坐着的人要把转椅滑到哪儿：0 是家的位置，正数往桌子靠，负数往后退。动作里下目标，收尾时回到 0。 */
@@ -245,6 +272,7 @@ export class OfficeScene implements Stage {
 
   constructor(seed = 1) {
     this.work = new OfficeWork(new Rng(seed));
+    this.notes = new NoteBoard(new Rng(seed ^ 0x3c6ef372));
   }
 
   attachSprites(store: SpriteStore): void {
@@ -483,11 +511,12 @@ export class OfficeScene implements Stage {
     this.hostX = motor.root.x;
     this.hostSitting = motor.sitting;
     this.updateChair(dt, motor);
+    this.updateGear(dt, motor);
     for (const prop of this.items) {
       const hold = prop.holder;
       prop.update(dt, hold ? hold.motor.handEnd(hold.side) : null, hold ? hold.motor.channel("facing") : 1);
     }
-    for (const side of SIDES) this.handOver[side] = this.glasses.heldBy(motor, side);
+    for (const side of SIDES) this.handOver[side] = this.items.some((item) => (item === this.glasses || item instanceof StickyNote) && item.heldBy(motor, side));
     const cursor = this.cursor;
     if (cursor?.fading) {
       cursor.fade -= dt / CURSOR_FADE;
@@ -503,6 +532,21 @@ export class OfficeScene implements Stage {
       const atFoot = x <= LEFT_FOOT_X + OFFICE_RAMP * 0.1 || x >= RIGHT_FOOT_X - OFFICE_RAMP * 0.1;
       if (this.front > 0 && atFoot) this.front = approach(this.front, 0, dt / 0.25);
     }
+  }
+
+  /**
+   * 能挪动的布景：显示器转着，键盘跟着拉它的手走（蹦字的地方跟着键盘），外套跟着他——他一醒，衣服就从背上滑到椅背上。
+   * 显示器正好侧过来的那一下，背后的便利贴谁也看不见：趁这时候都往后挪一格，给新的一张空出地方。
+   */
+  private updateGear(dt: number, motor: CharacterMotor): void {
+    this.monitor.step(dt);
+    if (this.helping && this.monitor.edgeOn) this.notes.makeRoom();
+    this.keyboard.step();
+    this.pops.shift = this.keyboard.offset;
+    const { hoodie } = this;
+    if (!hoodie) return;
+    hoodie.step(dt);
+    if (hoodie.place === "back" && !this.work.asleep) hoodie.slip(motor, chairGeometry(this.chair).backTop);
   }
 
   /**
@@ -569,13 +613,27 @@ export class OfficeScene implements Stage {
     );
   }
 
-  /** 这件东西在桌上（不在谁手里、没戴在脸上、没被甩飞）。 */
+  /** 这件东西在桌上（不在谁手里、没戴在脸上、没贴在额头上、没被甩飞）。 */
   onDesk(item: Prop): boolean {
-    return !item.held && !item.gone && !(item === this.glasses && this.glasses.worn);
+    if (item.held || item.gone) return false;
+    return !(item === this.glasses && this.glasses.worn) && !(item instanceof StickyNote && item.stuckTo);
   }
 
-  /** 桌子那一层的一件东西（`q` 已经扣掉了晃动）：有贴图按贴图，没有按几何。 */
-  private hitPiece(piece: DeskPiece, q: Vec2, pad: number): boolean {
+  /** 贴在他额头上的、或者他刚揭下来捏在手里的便利贴；没有是 undefined。 */
+  noteOn(motor: CharacterMotor): StickyNote | undefined {
+    return this.items.find((item): item is StickyNote => item instanceof StickyNote && (item.stuckTo === motor || item.heldBy(motor)));
+  }
+
+  /** 他胳膊上搭着的外套（正要拿去还）；没有是 undefined。 */
+  coatOn(motor: CharacterMotor): ArmHoodie | undefined {
+    return this.items.find((item): item is ArmHoodie => item instanceof ArmHoodie && item.heldBy(motor));
+  }
+
+  /** 桌子那一层的一件东西（`at` 已经扣掉了晃动）：有贴图按贴图，没有按几何。 */
+  private hitPiece(piece: DeskPiece, at: Vec2, pad: number): boolean {
+    // 键盘被拉走了：在它现在的地方查。
+    const moved = piece === "keyboard" ? this.keyboard.offset : null;
+    const q = moved ? { x: at.x - moved.x, y: at.y - moved.y } : at;
     const art = OFFICE_ART[piece];
     const sprite = art ? this.sprites?.get(art.sprite) : null;
     if (art && sprite) return hitArt(sprite, art, q, pad);

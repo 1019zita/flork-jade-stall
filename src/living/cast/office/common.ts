@@ -27,10 +27,10 @@ export function behindX(scene: OfficeScene, scale: number, x = BEHIND_X): number
 /** 这些时候不去打扰他：趴着睡、出去倒水、正累得不行往回走。 */
 const DO_NOT_DISTURB: ReadonlySet<string> = new Set(["nap", "refill", "coffee", "tea", "weary"]);
 
-/** 他眼下能见客：全屏（有地方让人走进来）、在工位上、醒着、手上没有放不下的事。 */
+/** 他眼下能见客：全屏（有地方让人走进来）、在工位上、醒着、没有睡醒了还没弄明白的事、手上没有放不下的事。 */
 export function receiving(director: OfficeDirector): boolean {
-  const { stage, actor } = director.host;
-  if (!stage.screen || stage.work.asleep || stage.outing) return false;
+  const { stage, actor, motor } = director.host;
+  if (!stage.screen || stage.work.asleep || stage.outing || stage.surprise || stage.coatOn(motor)) return false;
   return director.cue.available && !DO_NOT_DISTURB.has(actor.runner.name ?? "");
 }
 

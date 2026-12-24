@@ -11,7 +11,7 @@ describe("hand-lettered speech balloons", () => {
     const cases = ENTRIES.map(({ content: { sprite, text, piece } }) =>
       sprite ? ICON_BUBBLES[sprite] : text ? WORD_BUBBLES[text] : DETAIL_BUBBLES[piece!],
     );
-    expect(cases).toHaveLength(62);
+    expect(cases).toHaveLength(70);
     expect(new Set(cases)).toEqual(new Set(tiles));
     for (const { reaction: { bubble } } of Object.values(RESULTS)) {
       expect(bubble.sprite ? ICON_BUBBLES[bubble.sprite] : WORD_BUBBLES[bubble.text!]).toBeDefined();
@@ -19,12 +19,17 @@ describe("hand-lettered speech balloons", () => {
   });
 
   it("keeps all crops inside their source image with no neighboring balloon included", () => {
-    const images = import.meta.glob(["../../assets/props/bubble_atlas.png", "../../assets/office/office_bubbles.png", "../../assets/office/visitor_bubbles.png"], {
+    const images = import.meta.glob(["../../assets/props/bubble_atlas.png", "../../assets/office/{office,visitor,night}_bubbles.png"], {
       query: "?inline",
       import: "default",
       eager: true,
     });
-    const atlases: Record<string, string> = { bubbleAtlas: "bubble_atlas", officeBubbles: "office_bubbles", visitorBubbles: "visitor_bubbles" };
+    const atlases: Record<string, string> = {
+      bubbleAtlas: "bubble_atlas",
+      officeBubbles: "office_bubbles",
+      visitorBubbles: "visitor_bubbles",
+      nightBubbles: "night_bubbles",
+    };
     expect(new Set(tiles.map((t) => t.atlas))).toEqual(new Set(Object.keys(atlases)));
     for (const [atlas, file] of Object.entries(atlases)) {
       const url = Object.entries(images).find(([path]) => path.includes(file))![1];

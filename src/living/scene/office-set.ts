@@ -184,6 +184,8 @@ export interface ChairGeometry {
   bar: Segment;
   backrest: Solid;
   seat: Solid;
+  /** 靠背顶边的正中（外套搭在这里）。 */
+  backTop: Vec2;
 }
 
 export function chairGeometry(pose: ChairPose): ChairGeometry {
@@ -211,6 +213,7 @@ export function chairGeometry(pose: ChairPose): ChairGeometry {
     bar: { a: p3(T(-12, SEAT_HEIGHT - 3, 0)), b: p3(TB(-26, SEAT_HEIGHT + 13, 0)) },
     backrest: solid(TB, [-27, -23, SEAT_HEIGHT + 9, SEAT_HEIGHT + 46, -17, 17], CHAIR_TONES),
     seat: solid(T, [-22, 22, SEAT_HEIGHT - 5, SEAT_HEIGHT, -19, 19], CHAIR_TONES),
+    backTop: p3(TB(-25, SEAT_HEIGHT + 46, 0)),
   };
 }
 
@@ -235,16 +238,6 @@ function monitorGeometry(): MonitorGeometry {
     const v = -9 + k * 3;
     vents.push({ a: P(-7.55, H + 30.5, v), b: P(-7.55, H + 27, v) });
   }
-  // 从后壳出来，沿桌面走到桌子右侧，翻过桌沿差不多笔直地垂到地上。
-  const z0 = CABLE_DROP_Z;
-  const cables = [-4, 3].map((dv) => [
-    P(-6.5, H + 15, dv),
-    P(-12, H + 1, dv),
-    pj(DESK.w, H + 0.3, z0 + dv),
-    pj(DESK.w + 1.4, H - 12, z0 - 1 + dv),
-    pj(DESK.w + 2, 14, z0 - 2.5 + dv * 1.3),
-    pj(DESK.w + 2.4, 0.5, z0 - 5 + dv * 1.6),
-  ]);
   const edge = P(1.6, H + 24, 23);
   return {
     parts: [
@@ -255,9 +248,28 @@ function monitorGeometry(): MonitorGeometry {
     ],
     vents,
     plate: [P(-7.6, H + 17, -5), P(-7.6, H + 17, 5), P(-7.6, H + 24, 5), P(-7.6, H + 24, -5)],
-    cables,
+    cables: monitorCables(),
     glow: { c: { x: edge.x - 6, y: edge.y }, r: 30 },
   };
+}
+
+/**
+ * 显示器的线：从后壳出来，沿桌面走到桌子右侧，翻过桌沿差不多笔直地垂到地上。
+ * `turn`：显示器转到哪边了（1 背对镜头，-1 正对镜头）：线从后壳出来的那一头跟着转，垂下去的那一头不动。
+ */
+export function monitorCables(turn = 1): Vec2[][] {
+  const m = MONITOR;
+  const T = yawBasis(m.x, m.z, m.psi);
+  const H = DESK.h;
+  const z0 = CABLE_DROP_Z;
+  return [-4, 3].map((dv) => [
+    p3(T(-6.5 * turn, H + 15, dv * turn)),
+    p3(T(-12 * turn, H + 1, dv * turn)),
+    pj(DESK.w, H + 0.3, z0 + dv),
+    pj(DESK.w + 1.4, H - 12, z0 - 1 + dv),
+    pj(DESK.w + 2, 14, z0 - 2.5 + dv * 1.3),
+    pj(DESK.w + 2.4, 0.5, z0 - 5 + dv * 1.6),
+  ]);
 }
 
 /** 键盘：一块扁方块，顶面上画几道键缝。 */

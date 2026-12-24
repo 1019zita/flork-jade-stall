@@ -476,6 +476,9 @@ export class LivingApp {
     this.time += dt;
     const cursorIdle = this.time - this.cursorMovedAt;
     if (cursorIdle > 0.08) this.cursorSpeed *= Math.exp(-dt * 10);
+    this.stage.viewer.cursor = this.cursor;
+    // 打开以后还没动过鼠标的，从打开那一刻算起：刚打开桌宠的人多半就在跟前。
+    this.stage.viewer.idle = Math.min(cursorIdle, this.time);
     const head = this.motor.geometry.head;
     const overHead =
       this.pointer === null &&

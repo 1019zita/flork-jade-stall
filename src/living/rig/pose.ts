@@ -54,6 +54,8 @@ export interface Pose {
   hands: Record<Side, Vec2>;
   grip: Record<Side, number>;
   spread: Record<Side, number>;
+  /** 只竖着一根手指的程度（“嘘”）。 */
+  point: Record<Side, number>;
   /** 手指转向 {@link fingerAngle} 的程度：0 顺着手臂末端，1 完全转过去（敲键盘时手腕抬着、手指朝下）。 */
   fingers: Record<Side, number>;
   /** 手指要朝的方向（世界弧度）。 */
@@ -114,6 +116,7 @@ export function restPose(root: Vec2 = { x: 0, y: 0 }, facing = 1, scale = 1): Po
     hands,
     grip: { L: 0, R: 0 },
     spread: { L: 0, R: 0 },
+    point: { L: 0, R: 0 },
     fingers: { L: 0, R: 0 },
     fingerAngle: { L: 0, R: 0 },
     elbow,
@@ -140,6 +143,7 @@ export function clonePose(p: Pose): Pose {
     hands: { L: { ...p.hands.L }, R: { ...p.hands.R } },
     grip: { ...p.grip },
     spread: { ...p.spread },
+    point: { ...p.point },
     fingers: { ...p.fingers },
     fingerAngle: { ...p.fingerAngle },
     elbow: { L: { ...p.elbow.L }, R: { ...p.elbow.R } },

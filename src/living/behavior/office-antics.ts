@@ -5,6 +5,7 @@ import type { ActorContext } from "../motion/action-library";
 import { until, type Script } from "../motion/actions";
 import { DRINK_COLOR } from "../scene/desk-items";
 import { swingIntensity } from "../scene/effects";
+import { ArmHoodie } from "../scene/night-kit";
 import type { OfficeScene } from "../scene/office-scene";
 import { OFFICE_CURSOR, OFFICE_SUPPLIES } from "../scene/office-supplies";
 import type { Antics, AnticsHost } from "./antics";
@@ -19,16 +20,16 @@ export const WEARY_ACTION = "weary";
 const TRUDGE_PACE = 0.8;
 /** 吊着时脚底离地至少留这么多（世界单位）。 */
 const HANG_CLEARANCE = 3;
-/** 手里的杯子攥得住多少甩（甩动强度 × 秒），超过就脱手。 */
-const MUG_GRIP = 0.4;
-/** 刚拎起来这么久（秒）以内不算甩杯子：从椅子上被拽起来，身子总要猛晃一下，轻轻拎也一样。 */
-const MUG_LIFT = 0.15;
-/** 杯子脱手时至少飞这么快（世界单位 / 秒）。 */
-const MUG_FLING = 260;
+/** 手里的杯子、胳膊上的外套经得住多少甩（甩动强度 × 秒），超过就脱手。 */
+const GRIP = 0.4;
+/** 刚拎起来这么久（秒）以内不算甩：从椅子上被拽起来，身子总要猛晃一下，轻轻拎也一样。 */
+const LIFTING = 0.15;
+/** 脱手的东西至少飞这么快（世界单位 / 秒）。 */
+const FLING = 260;
 
 /**
  * 工位的甩法：一甩就从他身上掉出文具（签字笔、便利贴、废纸团、曲别针、长尾夹，偶尔一个订书机，见 scene/office-supplies.ts）；
- * 手里端着杯子的话，杯子脱手飞出去、洒一路，回头他得再去倒一杯。
+ * 手里端着杯子的话，杯子脱手飞出去、洒一路，回头他得再去倒一杯；胳膊上搭着要去还的外套，外套也飞出去。
  *
  * 一次甩满 {@link WEARY_AFTER} 秒，彩蛋——正宗社畜味的“别折腾我了”：
  * 他伸手攥住拖着他的光标（真光标被松开，留下一支手绘的钉在半空），像挤地铁拉着吊环那样单手吊着，
@@ -39,7 +40,7 @@ export class OfficeAntics implements Antics {
   /** 这一次被拎着一共甩了多久（秒；停手超过一会儿就往回退）。 */
   private shaken = 0;
   private grace = 0;
-  /** 端着杯子的手快攥不住了：攒到 {@link MUG_GRIP} 就脱手。 */
+  /** 手快攥不住了：攒到 {@link GRIP} 就脱手。 */
   private slipping = 0;
 
   constructor(
@@ -72,8 +73,8 @@ export class OfficeAntics implements Antics {
     const { motor, effects } = this.ctx;
     effects.emitSwingLitter(dt, motor, OFFICE_SUPPLIES);
     const swing = swingIntensity(motor);
-    this.slipping = motor.heldSeconds < MUG_LIFT ? 0 : Math.max(0, this.slipping + (swing > 0 ? swing : -1) * dt);
-    if (this.slipping > MUG_GRIP) this.dropMug();
+    this.slipping = motor.heldSeconds < LIFTING ? 0 : Math.max(0, this.slipping + (swing > 0 ? swing : -1) * dt);
+    if (this.slipping > GRIP) this.letSlip();
     this.grace = swing > 0 ? SWING_GRACE : Math.max(0, this.grace - dt);
     this.shaken = this.grace > 0 ? this.shaken + dt : Math.max(0, this.shaken - dt * 2);
     if (this.shaken < WEARY_AFTER) return false;
@@ -81,22 +82,35 @@ export class OfficeAntics implements Antics {
     return this.host.play(WEARY_ACTION, this.weary());
   }
 
-  /** 手里的杯子脱手：跟着这只手甩动的方向飞出去，没喝完的洒一路。 */
-  private dropMug(): void {
+  /** 手里的杯子、胳膊上的外套脱手：跟着这只手甩动的方向飞出去，没喝完的洒一路。 */
+  private letSlip(): void {
     const { motor, effects, stage } = this.ctx;
     const { mug } = stage;
+    const coat = stage.coatOn(motor);
+    if (coat?.holder) {
+      const at = coat.point("center");
+      motor.releaseHand(coat.holder.side);
+      stage.remove(coat);
+      effects.spawnLitter(ArmHoodie.dropped, at, this.flung(at));
+    }
     const side = mug.holder?.side;
     if (!side || !mug.heldBy(motor)) return;
     const at = mug.point("center");
-    const vel = motor.velocityAt(at);
-    const speed = Math.hypot(vel.x, vel.y);
-    const k = speed > 1 ? Math.max(1, MUG_FLING / speed) : 0;
-    const out = speed > 1 ? { x: vel.x * k, y: vel.y * k } : { x: MUG_FLING * motor.facing, y: -MUG_FLING };
+    const out = this.flung(at);
     if (!mug.empty) effects.spill(mug.point("top"), out, DRINK_COLOR[mug.drink]);
     const { angle } = mug;
     const flying = effects.spawnLitter(mug.fly(), at, out);
     flying.angle = angle;
     motor.releaseHand(side);
+  }
+
+  /** 从 `at` 脱手的东西往哪儿飞、多快。 */
+  private flung(at: Vec2): Vec2 {
+    const { motor } = this.ctx;
+    const vel = motor.velocityAt(at);
+    const speed = Math.hypot(vel.x, vel.y);
+    const k = Math.max(1, FLING / speed);
+    return speed > 1 ? { x: vel.x * k, y: vel.y * k } : { x: FLING * motor.facing, y: -FLING };
   }
 
   landed(): boolean {
@@ -133,7 +147,7 @@ export class OfficeAntics implements Antics {
     const { motor, speech, stage } = ctx;
     try {
       // 1) 攥住光标：松开拖拽，留一支手绘的钉在真光标的位置，他伸出前面那只手攥住箭尾，身子吊上去。
-      this.dropMug();
+      this.letSlip();
       const grip = this.hangGrip();
       this.host.forceRelease();
       stage.cursor = { tip: { x: grip.x - OFFICE_CURSOR.stem.x, y: grip.y - OFFICE_CURSOR.stem.y }, fade: 1, fading: false };

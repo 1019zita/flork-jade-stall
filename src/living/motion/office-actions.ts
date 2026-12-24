@@ -1,8 +1,9 @@
 import { SPRING } from "../core/dynamics";
-import { add, mix, type Vec2 } from "../core/math";
+import { add, clamp01, mix, type Vec2 } from "../core/math";
 import type { Side } from "../rig/flork-model";
 import { Glasses, type Drink, type Mug } from "../scene/desk-items";
-import { DESK, KEYBOARD, pj } from "../scene/office-set";
+import { ArmHoodie } from "../scene/night-kit";
+import { chairGeometry, KEYBOARD } from "../scene/office-set";
 import type { OfficeScene } from "../scene/office-scene";
 import { OFFICE_SUPPLIES } from "../scene/office-supplies";
 import * as lib from "./action-library";
@@ -41,18 +42,14 @@ export function* settleDown(ctx: OfficeContext, keepMug = false): Generator<Wait
   return true;
 }
 
-/** 键帽顶面上的一点：`t` 顺着键盘长边（屏幕上从左到右 0 → 1），`k` 顺着宽边。 */
-export function keyAt(t: number, k: number): Vec2 {
-  return pj(KEYBOARD.x + KEYBOARD.width * k, DESK.h + KEYBOARD.height, KEYBOARD.z + KEYBOARD.length * t);
-}
-
 /** 手指朝下点的方向（身体局部弧度）；这样伸着时，指尖比手腕靠前、靠下这么多。 */
 const TYPE_FINGERS = 1.1;
 const FINGERTIP: Vec2 = { x: 2.4, y: 5.8 };
 /** 没按下去的那只手，指尖离键帽多高。 */
 const HOVER = 2.2;
 /**
- * 两只手各管键盘的哪一段（屏幕上从左到右）：远侧手（L）从胸后面伸出来，肩膀靠左，管左边那半；近侧手（R）管右边那半。
+ * 两只手各管键盘的哪一段（从打字的人自己这一头往外数；他坐在左边，就是屏幕上从左到右）：
+ * 远侧手（L）从胸后面伸出来，肩膀靠后，管近的那半；近侧手（R）管远的那半。
  * 这样两条胳膊是平行的，肘弯得一样舒服；反过来就一条折得死紧、一条绷得笔直，还叠在一起。
  */
 const KEY_SPAN: Record<Side, readonly [number, number]> = { L: [0.14, 0.4], R: [0.6, 0.86] };
@@ -70,7 +67,10 @@ const TYPE_LEAN = 0.08;
 /** 再多往前倾一弧度，肩膀就往键盘挪这么多：椅子退后同样的距离，手臂伸着的样子不变。 */
 const LEAN_ROLL = 30;
 
-/** 搭在键盘上的两只手：各自停在哪个键上、按下去没有。手的目标一直从这里读。 */
+/**
+ * 搭在键盘上的两只手：各自停在哪个键上、按下去没有。手的目标一直从这里读。
+ * 键盘在哪儿手就跟到哪儿（scene/desk-gear.ts）；站在桌子右边、朝左打字的人（趁他睡着来帮忙的同事）左右反过来。
+ */
 export class Typist {
   private readonly keys: Record<Side, { t: number; k: number; lift: number }> = {
     L: { t: 0.27, k: 0.5, lift: HOVER },
@@ -82,9 +82,11 @@ export class Typist {
 
   /** 手腕该在哪儿：指尖正好点在键上（抬着时悬在键上面一点），桌子震的时候跟着键盘走。 */
   wrist(side: Side): Vec2 {
+    const { motor, stage } = this.ctx;
     const { t, k, lift } = this.keys[side];
-    const key = add(keyAt(t, k), this.ctx.stage.shake);
-    return { x: key.x - FINGERTIP.x, y: key.y - FINGERTIP.y - lift };
+    const { mirror, scale } = motor;
+    const key = add(stage.keyboard.keyAt(mirror > 0 ? t : 1 - t, k), stage.shake);
+    return { x: key.x - FINGERTIP.x * mirror * scale, y: key.y - FINGERTIP.y * scale - lift };
   }
 
   /** 两只手伸到键盘上，手指朝下。 */
@@ -614,8 +616,26 @@ export function* putMugBack(ctx: OfficeContext): Script {
 
 /** 他在画面外倒水要多久（秒）。 */
 const POURING: readonly [number, number] = [3.5, 6];
+/** 外套搭在远侧的胳膊上，手停在身后哪儿（身体局部）。 */
+const COAT_ARM: Vec2 = { x: -37, y: -31 };
 
-/** 杯子空了（或者被甩飞了）：起身走出画面，倒一杯热的回来，坐下放好。 */
+/**
+ * 椅背上搭着同事盖给他的外套：正好要出去，搭在胳膊上带去还。
+ * 先从椅子上下来，站到椅子跟前，反手从椅背上拎起来——这时候椅背整个在他身后，看不见衣服换了一张图。
+ */
+function* takeCoat(ctx: OfficeContext): Script {
+  const { motor, stage } = ctx;
+  if (stage.hoodie?.place !== "chair") return;
+  yield* lib.walkTo(ctx, stage.home.x);
+  motor.face(1);
+  yield* lib.reach(ctx, "L", () => chairGeometry(stage.chair).backTop, { tolerance: 3, speed: 60, timeout: 1.1 });
+  if (stage.hoodie?.place !== "chair") return;
+  stage.hoodie = null;
+  lib.bringAlong(ctx, stage.bring(new ArmHoodie()), COAT_ARM, "L", -1);
+  yield 0.35;
+}
+
+/** 杯子空了（或者被甩飞了）：起身走出画面，倒一杯热的回来，坐下放好。椅背上搭着同事的外套就顺路带去还。 */
 export function* refill(ctx: OfficeContext, drink?: Drink): Script {
   const { motor, speech, stage, rng } = ctx;
   const { mug } = stage;
@@ -642,6 +662,7 @@ export function* refill(ctx: OfficeContext, drink?: Drink): Script {
     motor.lockFacing(null);
     motor.lookAt(null);
     lib.carry(ctx, mug);
+    yield* takeCoat(ctx);
 
     // 沿着家那一排走出画面（往右就从桌子后面走过去），走近的那一头。
     stage.outing = true;
@@ -650,7 +671,10 @@ export function* refill(ctx: OfficeContext, drink?: Drink): Script {
     motor.pace = 1.15;
     const out = yield* lib.walkToSpot(ctx, outside, { timeout: Math.abs(outside() - motor.root.x) / 44 + 10 });
     if (!out) return;
-    // 在画面外倒水。工位这时候被拖动了，就再往外站站，别露出来。
+    // 在画面外：外套还给人家，倒水。工位这时候被拖动了，就再往外站站，别露出来。
+    const coat = stage.coatOn(motor);
+    if (coat) stage.remove(coat);
+    motor.releaseHand("L");
     const ready = stage.time + rng.range(POURING[0], POURING[1]);
     while (stage.time < ready) {
       if (Math.abs(motor.root.x - outside()) > 3 && !motor.walking) motor.walkTo(outside());
@@ -689,6 +713,27 @@ const SLUMP = 0.8;
 const SLEEP_BREATH = 1.6;
 /** 趴着时远侧的手软塌塌摊在键盘上（手腕的世界坐标、手指耷拉的方向）；近侧的手不使劲，从肩膀垂到桌沿底下。 */
 const SPRAWL = { wrist: { x: 188.5, y: 143.8 }, fingers: 0.75 } as const;
+
+/** 有人来过、又没人看着，他最多接着睡这么久（秒）。 */
+const SLEEP_IN = 12 * 3600;
+
+/**
+ * 睡到什么时候：睡够了（困意退光了），或者睡了 `seconds` 秒。
+ * 有同事正趁他睡着替他干活（cast/office/nightshift.ts），就一直睡到人家走了；那时候屏幕前要是没人，
+ * 就接着睡到你回来：你一动鼠标，过一两秒他才醒，正好让你看见。
+ */
+function* sleep(ctx: OfficeContext, seconds: number): Script {
+  const { stage, rng } = ctx;
+  const { work, viewer } = stage;
+  const end = stage.time + seconds;
+  yield* until(() => !stage.helping && (stage.surprise !== null || work.fatigue <= 0.04 || stage.time >= end));
+  if (!stage.surprise) return;
+  yield* until(() => !(stage.company?.busy ?? false), 20);
+  yield rng.range(2, 3.4);
+  if (!stage.surprise.unseen) return;
+  yield* until(() => viewer.idle < 1.5, SLEEP_IN);
+  yield rng.range(1.2, 2.4);
+}
 
 /** 困得不行：打哈欠、点头，往前一趴睡着了。睡够了（或者睡了 `seconds` 秒）醒来，卡住的 bug 说不定有了思路。 */
 export function* nap(ctx: OfficeContext, seconds = 180): Script {
@@ -731,7 +776,9 @@ export function* nap(ctx: OfficeContext, seconds = 180): Script {
     motor.override("eyeCurve", -0.25);
     motor.override("tuck", 1);
     motor.aimFingers("L", SPRAWL.fingers);
-    motor.setHandGoal("L", { kind: "world", at: () => add(SPRAWL.wrist, stage.shake) }, SPRING.reach);
+    // 键盘要是被人从手底下抽走了，手就落到桌面上。
+    const dropped = (): number => KEYBOARD.height * clamp01(stage.keyboard.pull * 4);
+    motor.setHandGoal("L", { kind: "world", at: () => add(SPRAWL.wrist, { x: stage.shake.x, y: stage.shake.y + dropped() }) }, SPRING.reach);
     motor.releaseHand("R");
     motor.override("headTilt", SLEEP_TILT);
     motor.override("squash", SLEEP_SQUASH);
@@ -750,13 +797,18 @@ export function* nap(ctx: OfficeContext, seconds = 180): Script {
     work.asleep = true;
     yield 1.2;
     actor.cadence = SLEEP_FPS;
-    yield* until(() => work.fatigue <= 0.04, seconds);
+    yield* sleep(ctx, seconds);
 
     // 醒了。
     actor.cadence = null;
     work.asleep = false;
     motor.setMark("zzz", 0);
-    if (work.wake()) {
+    const idea = work.wake();
+    if (stage.surprise) {
+      // 睡着的时候有人来过：迷迷糊糊睁开眼，接下来就看见了（motion/office-discover.ts）。
+      motor.override("eyeOpen", 0.3);
+      yield 0.8;
+    } else if (idea) {
       motor.clearOverrides();
       motor.releaseHand("L");
       motor.releaseHand("R");

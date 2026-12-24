@@ -119,10 +119,11 @@ export class Brain {
     const cursorActive = cursor !== null && senses.cursorIdle < 2.4;
     const cursorNear = cursorActive && cursor !== null && distance(cursor, head) < NEAR;
 
-    // 抚摸：光标在头上来回蹭，累积“舒服值”。
+    // 抚摸：光标在头上来回蹭，累积“舒服值”。睡得怎么凑都不醒的时候，摸也摸不醒。
+    const startle = this.startleRadius;
     if (senses.overHead && senses.cursorSpeed > 25 && senses.cursorIdle < 0.15) this.rub += senses.cursorSpeed * dt;
     this.rub *= Math.exp(-dt * 1.1);
-    if (!this.petting && this.rub > 70 && (this.runner.current?.priority ?? 0) <= PRIORITY.social) this.startPetting();
+    if (!this.petting && this.rub > 70 && startle !== 0 && (this.runner.current?.priority ?? 0) <= PRIORITY.social) this.startPetting();
     if (this.petting) {
       if (this.rub < 18) this.stopPetting();
       else if (cursor) {
@@ -133,7 +134,6 @@ export class Brain {
     }
 
     // 睡着时光标靠近：惊醒。坐着打盹到点该开工了：伸个懒腰醒过来（接着就会跳下凳子去干活）。
-    const startle = this.startleRadius;
     if (startle !== null && cursorActive && cursor !== null && distance(cursor, head) < startle) {
       this.cooldowns.set("doze", 40);
       this.sinceInteraction = 0;
@@ -165,9 +165,12 @@ export class Brain {
       this.play("goHome", lib.returnHome(this.ctx), PRIORITY.idle);
     } else if (this.autonomy && !this.runner.busy && !this.petting) {
       this.idleClock += dt;
+      const pressing = this.routine.pressing?.() ?? null;
       const step = this.working ? this.routine.next() : null;
       const resting = !step || this.time < this.restUntil;
-      if (resting && !motor.sitting && this.ready("sit")) {
+      if (pressing) {
+        this.play(pressing, this.work(pressing), PRIORITY.idle);
+      } else if (resting && !motor.sitting && this.ready("sit")) {
         this.play("sit", lib.goSit(this.ctx), PRIORITY.idle, 4);
       } else if (resting && motor.seated && this.sinceInteraction > 55 && this.restLeft(step) > 18 && this.ready("doze")) {
         // 没人理、又要等很久：坐着打个盹（不是每次坐下都睡）。
@@ -193,7 +196,7 @@ export class Brain {
 
   private lastCursor: Vec2 | null = null;
 
-  /** 正睡着的话，光标凑到多近（世界单位）会把他惊醒；没在睡是 null。 */
+  /** 正睡着的话，光标凑到多近（世界单位）会把他惊醒，0 是怎么凑都不醒；没在睡是 null。 */
   private get startleRadius(): number | null {
     const { name } = this.runner;
     if (name === null) return null;

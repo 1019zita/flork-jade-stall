@@ -5,13 +5,14 @@ import { JadePiece } from "../jade/piece";
 import { SIDES, type Side } from "../rig/flork-model";
 import { LITTER_FADE, litterSize, type Effects, type Pebble } from "../scene/effects";
 import { DETAIL_BUBBLES, ICON_BUBBLES, placeBubble, WORD_BUBBLES } from "../scene/bubble-art";
+import { NOTE_SIZE, noteCell, StickyNote } from "../scene/night-kit";
 import type { Box } from "../scene/props";
 import type { ScreenBounds, Stage } from "../scene/stage";
 import { CharacterPainter } from "./character-painter";
 import type { SpriteStore } from "./images";
 import { MarksPainter } from "./marks-painter";
 import { paintLipDrop, paintSpin } from "./spin-painter";
-import { drawSprite } from "./sprite-draw";
+import { drawCell, drawSprite } from "./sprite-draw";
 import type { ActorLayers, PaintKit, StagePainter } from "./stage-painter";
 import { paintOutfit } from "./wear-painter";
 
@@ -41,6 +42,9 @@ export interface Frame<S extends Stage = Stage> {
 
 /** 场景没有要放到别的层里的手臂。 */
 const drawAll = (): boolean => false;
+
+/** 便利贴放进气泡里给人看时放大几倍。 */
+const NOTE_CLOSE_UP = 2.3;
 
 /** 甩出来的小东西离地面这么近（世界单位）时，脚下画一小片影子。 */
 const LITTER_SHADOW_LIFT = 20;
@@ -445,8 +449,9 @@ export class Compositor<S extends Stage = Stage> {
     const bubble = actor.speech.bubble;
     if (!bubble || bubble.pop.y < 0.02) return;
     const piece = bubble.piece instanceof JadePiece ? bubble.piece : null;
-    const tile = piece
-      ? DETAIL_BUBBLES[piece.form === "product" ? "product" : "cut"]
+    const note = bubble.piece instanceof StickyNote ? bubble.piece : null;
+    const tile = piece || note
+      ? DETAIL_BUBBLES[piece && piece.form !== "product" ? "cut" : "product"]
       : bubble.sprite ? ICON_BUBBLES[bubble.sprite] : bubble.text ? WORD_BUBBLES[bubble.text] : null;
     const atlas = tile ? this.sprites.get(tile.atlas) : null;
     if (!tile || !atlas) return;
@@ -455,11 +460,17 @@ export class Compositor<S extends Stage = Stage> {
     const obstacle = actor === frame.host ? stage.bubbleObstacle() : undefined;
     const { x, y, w, h } = placeBubble(tile, actor.motor.geometry.head.top, bubble.pop.y, stage.screen, obstacle);
     ctx.drawImage(atlas.image, tile.x, tile.y, tile.w, tile.h, x, y, w, h);
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.47;
+    if (note) {
+      // 便利贴放大了给人看清上面画的是什么，微微歪着。
+      const cell = noteCell(note.note);
+      if (note.sprite) drawCell(ctx, note.sprite, cell, { x: cx, y: cy }, (NOTE_SIZE * NOTE_CLOSE_UP * bubble.pop.y) / cell.size, -0.06);
+      return;
+    }
     if (!piece) return;
 
     // 两个特写格只有手绘外框，里面重画正在展示的那件玉料。留出黑色轮廓和左下尾尖。
-    const cx = x + w * 0.5;
-    const cy = y + h * 0.47;
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(cx, cy, w * 0.425, h * 0.375, 0, 0, Math.PI * 2);

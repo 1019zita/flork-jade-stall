@@ -1,5 +1,5 @@
 import { Dyn1, Dyn2, SPRING, type SpringSpec } from "../core/dynamics";
-import { add, approach, clamp, cross, distance, mix, pointInPolygon, rotate, smoothstep, sub, wrapAngle, type Vec2 } from "../core/math";
+import { add, approach, clamp, cross, distance, lerp, mix, pointInPolygon, rotate, smoothstep, sub, wrapAngle, type Vec2 } from "../core/math";
 import { noise1, Rng } from "../core/random";
 import { BodyDeformer, buildBodyContour, NEUTRAL_SHAPE } from "../rig/body";
 import { ARMS, BODY_HEIGHT, GROUND_OFFSET, LEGS, NECK_HEIGHT, SIDES, TUCKED_SHOULDER_L, type Side } from "../rig/flork-model";
@@ -33,6 +33,8 @@ export type Channel =
   | "gripR"
   | "spreadL"
   | "spreadR"
+  | "pointL"
+  | "pointR"
   | "fingersL"
   | "fingersR"
   | "breath"
@@ -61,6 +63,8 @@ const CHANNEL_SPRING: Record<Channel, SpringSpec> = {
   gripR: SPRING.face,
   spreadL: SPRING.face,
   spreadR: SPRING.face,
+  pointL: SPRING.face,
+  pointR: SPRING.face,
   fingersL: SPRING.face,
   fingersR: SPRING.face,
   breath: { f: 0.45, z: 1, r: 0 },
@@ -83,6 +87,9 @@ export type HandGoal =
   | { kind: "local"; at: Vec2; layer?: HandLayer; behind?: boolean };
 
 export type MotorMode = "ground" | "held" | "air";
+
+/** 怎么走路：平常走；踮着脚走（怕吵醒人）。 */
+export type Gait = "walk" | "tiptoe";
 
 export interface MotorEnvironment {
   /** 脚底所在的地面高度（世界 y）。 */
@@ -155,6 +162,13 @@ const REACH_LEAN_MAX = 0.42;
 const WALK_SPEED = 44;
 const WALK_ACCEL = 240;
 const GROUND_FRICTION = 260;
+/**
+ * 踮着脚走（{@link Gait}）：脚跟一直悬着、脚尖朝下点地（弧度），脚抬得高、一步迈得久（秒），膝盖更弯（下沉多少）；
+ * 脚在半空时身子才往前送，落了地先稳一稳——步速在这两个倍数之间一顿一顿。离落脚点差这么多就迈下一步。
+ */
+const TIPTOE = { toe: 0.78, lift: 8.5, duration: 0.36, crouch: 3.4, speed: [0.5, 1.45], threshold: 2.6 } as const;
+/** 平常走和踮着脚走之间换过去要多久（秒）。 */
+const GAIT_BLEND = 0.25;
 /** 抛出速度上限：桌宠窗口有限，扔得再猛也不能飞出视野。 */
 const MAX_THROW = 460;
 /** 身体质心（局部）。 */
@@ -259,6 +273,10 @@ export class CharacterMotor {
   legSwing = 0.3;
   /** 步速倍数：1 走，~1.7 小跑（步频跟着加快、步子迈大、身体更前倾）。 */
   pace = 1;
+  /** 怎么走路。踮着脚的时候站着也踮着。 */
+  gait: Gait = "walk";
+  /** 0 平常走 → 1 踮着脚。 */
+  private onToes = 0;
 
   private grabLocal: Vec2 = { x: 0, y: -60 };
   private pivot: Vec2 = { x: 0, y: 0 };
@@ -815,11 +833,14 @@ export class CharacterMotor {
     target.headTilt = (e.posture?.headTilt ?? 0) * mirror;
     target.facing = this.facingLock ?? this.desiredFacing;
     // 行走时屈膝降低重心：棍状腿才有足够的水平跨度。
-    target.crouch = this.walkTarget !== null ? 2.4 * this.scale : 0;
+    this.onToes = approach(this.onToes, this.gait === "tiptoe" ? 1 : 0, dt / GAIT_BLEND);
+    target.crouch = this.walkTarget !== null ? lerp(2.4, TIPTOE.crouch, this.onToes) * this.scale : 0;
     target.gripL = 0;
     target.gripR = 0;
     target.spreadL = e.spread ?? 0;
     target.spreadR = e.spread ?? 0;
+    target.pointL = 0;
+    target.pointR = 0;
     target.fingersL = 0;
     target.fingersR = 0;
     target.breath = 1;
@@ -957,7 +978,7 @@ export class CharacterMotor {
       if (Math.abs(dx) < 0.6 && Math.abs(this.vel.x) < 6) {
         this.walkTarget = null;
       } else {
-        const want = Math.sign(dx) * Math.min(WALK_SPEED * this.pace, Math.abs(dx) * 3.2);
+        const want = Math.sign(dx) * Math.min(WALK_SPEED * this.pace * this.stepPulse(), Math.abs(dx) * 3.2);
         this.vel.x = approach(this.vel.x, want, WALK_ACCEL * this.pace * dt);
         if (Math.abs(dx) > 2) this.face(Math.sign(dx));
       }
@@ -976,6 +997,14 @@ export class CharacterMotor {
     // 空中残留的旋转在地面回正。
     this.rotVel += (-this.rot * 90 - this.rotVel * 16) * dt;
     this.rot += this.rotVel * dt;
+  }
+
+  /** 踮着脚走时一步一顿：脚在半空身子往前送，落了地慢下来。平常走一直是 1。 */
+  private stepPulse(): number {
+    if (this.onToes <= 0) return 1;
+    let swing = 0;
+    for (const side of SIDES) if (this.feet[side].stepping) swing = Math.sin(Math.PI * this.feet[side].t);
+    return lerp(1, lerp(TIPTOE.speed[0], TIPTOE.speed[1], swing), this.onToes);
   }
 
   /** 座位滑向 `goal`：起步、刹住时身子往反方向一晃。 */
@@ -1352,14 +1381,14 @@ export class CharacterMotor {
       const foot = this.feet[side];
       if (!foot.stepping && !anyStepping) {
         const desired = this.desiredFoot(side);
-        const threshold = walking ? 4 : 7;
+        const threshold = walking ? lerp(4, TIPTOE.threshold, this.onToes) : 7;
         if (Math.abs(foot.planted.x - desired.x) > threshold) {
           foot.stepping = true;
           foot.from = { ...foot.planted };
           const lead = clamp(this.vel.x * 0.13, -6 * this.pace, 6 * this.pace);
           foot.to = { x: desired.x + lead, y: this.floorAt(desired.x + lead) };
           foot.t = 0;
-          foot.duration = walking ? 0.17 / Math.sqrt(this.pace) : 0.2;
+          foot.duration = lerp(walking ? 0.17 / Math.sqrt(this.pace) : 0.2, TIPTOE.duration, this.onToes);
           break;
         }
       }
@@ -1369,7 +1398,7 @@ export class CharacterMotor {
       if (foot.stepping) {
         foot.t = Math.min(1, foot.t + dt / foot.duration);
         const e = smoothstep(0, 1, foot.t);
-        const lift = Math.sin(Math.PI * foot.t) * (walking ? 5 : 3.5) * this.scale;
+        const lift = Math.sin(Math.PI * foot.t) * lerp(walking ? 5 : 3.5, TIPTOE.lift, this.onToes) * this.scale;
         this.pose.feet[side] = { x: foot.from.x + (foot.to.x - foot.from.x) * e, y: foot.from.y + (foot.to.y - foot.from.y) * e - lift };
         if (foot.t >= 1) {
           foot.stepping = false;
@@ -1380,8 +1409,11 @@ export class CharacterMotor {
         foot.planted.y = this.floorAt(foot.planted.x);
         this.pose.feet[side] = { ...foot.planted };
       }
+      // 踮着脚：脚尖点地，脚跟抬起来（脚的位置按脚跟算，抬多高由脚有多长算出来，脚尖正好碰着地）。
+      const toe = TIPTOE.toe * this.onToes;
+      this.pose.feet[side].y -= Math.sin(toe) * LEGS[side].footLength * this.scale;
       foot.air.reset(this.pose.feet[side]);
-      this.pose.footAngle[side] = mirror > 0 ? 0 : Math.PI;
+      this.pose.footAngle[side] = mirror > 0 ? toe : Math.PI - toe;
       this.pose.legBend[side] = this.kneeSide(side);
     }
   }
@@ -1428,6 +1460,7 @@ export class CharacterMotor {
     p.smile = c.smile.y;
     p.grip = { L: c.gripL.y, R: c.gripR.y };
     p.spread = { L: c.spreadL.y, R: c.spreadR.y };
+    p.point = { L: c.pointL.y, R: c.pointR.y };
     p.fingers = { L: c.fingersL.y, R: c.fingersR.y };
     for (const side of SIDES) p.fingerAngle[side] = Math.atan2(Math.sin(this.fingerAim[side]), Math.cos(this.fingerAim[side]) * this.mirror) + this.rot;
     p.hands = { L: this.hands.L.value, R: this.hands.R.value };

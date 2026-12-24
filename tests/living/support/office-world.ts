@@ -56,6 +56,8 @@ export function makeWorld(seed = 7, o: { screen?: boolean | ScreenBounds; autono
     const n = Math.round(seconds / DT);
     for (let i = 0; i < n; i += 1) {
       time += DT;
+      scene.viewer.cursor = senses.cursor;
+      scene.viewer.idle = senses.cursorIdle;
       brain.update(DT, senses);
       director.update(DT);
       host.step(DT);

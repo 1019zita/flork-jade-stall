@@ -2,10 +2,14 @@ import type { Vec2 } from "../core/math";
 import type { Box } from "./props";
 import type { ScreenBounds } from "./stage";
 
-/** 气泡图集在 SpriteStore 里的键：两个形态共用的（bubble_atlas.png）、工位自己的（office_bubbles.png）、同事来串门时说的（visitor_bubbles.png）。 */
+/**
+ * 气泡图集在 SpriteStore 里的键：两个形态共用的（bubble_atlas.png）、工位自己的（office_bubbles.png）、
+ * 同事来串门时说的（visitor_bubbles.png）、隐藏剧情里说的（night_bubbles.png）。
+ */
 const SHARED_ATLAS = "bubbleAtlas";
 const OFFICE_ATLAS = "officeBubbles";
 const VISITOR_ATLAS = "visitorBubbles";
+const NIGHT_ATLAS = "nightBubbles";
 
 /** 图集上的源矩形、尾尖（均为像素）和弹出稳定后的显示宽度（世界单位）。 */
 function cell(x: number, y: number, right: number, bottom: number, tipX: number, tipY: number, width: number, atlas: string = SHARED_ATLAS) {
@@ -79,8 +83,18 @@ export const WORD_BUBBLES = {
   "carry on": cell(248, 408, 476, 597, 264, 595, 44, VISITOR_ATLAS),
   "let go!": cell(490, 408, 718, 597, 505, 595, 42, VISITOR_ATLAS),
   "typo!": cell(732, 408, 959, 597, 748, 595, 38, VISITOR_ATLAS),
+  // 趁他睡着来帮忙的同事，和他醒来以后说的。
+  "aww~": cell(6, 6, 235, 192, 16, 190, 40, NIGHT_ATLAS),
+  "all green?!": cell(249, 6, 480, 193, 260, 191, 48, NIGHT_ATLAS),
+  "oops…": cell(492, 6, 721, 193, 503, 191, 40, NIGHT_ATLAS),
+  "who?": cell(735, 6, 964, 193, 746, 191, 40, NIGHT_ATLAS),
+  "mmh…": cell(6, 205, 235, 392, 17, 390, 40, NIGHT_ATLAS),
+  "hehe": cell(249, 205, 478, 392, 259, 390, 38, NIGHT_ATLAS),
+  "nighty~": cell(492, 205, 721, 392, 503, 390, 42, NIGHT_ATLAS),
+  "stuck…": cell(735, 205, 965, 392, 746, 390, 42, NIGHT_ATLAS),
 } as const;
 
+/** 只有外框的气泡：里面画正在展示的东西（切面；成品、便利贴共用一个框）。 */
 export const DETAIL_BUBBLES = {
   cut: cell(750, 1046, 997, 1230, 773, 1222, 46),
   product: cell(999, 1046, 1247, 1230, 1022, 1222, 46),

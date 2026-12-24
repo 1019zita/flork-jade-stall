@@ -20,7 +20,10 @@ const PLACES = [
 
 type World = ReturnType<typeof makeWorld>;
 
-const NAMES = officeVisits(new OfficeScene(1)).map((v) => v.name);
+/** 趁他睡着来的那一场（nightshift）和别的都反着来，另有一套测试：office-nightshift.test.ts。 */
+const NAMES = officeVisits(new OfficeScene(1))
+  .map((v) => v.name)
+  .filter((name) => name !== "nightshift");
 const clock = wallClock.hour;
 afterEach(() => {
   wallClock.hour = clock;

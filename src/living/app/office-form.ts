@@ -4,6 +4,7 @@ import { officeVisits } from "../cast/office-visits";
 import type { IdleGroup } from "../devtools/dev-panel";
 import { OFFICE_SPRITES } from "../render/office-art";
 import { OfficePainter } from "../render/office-painter";
+import { NOTE_IDS, type NoteBoard } from "../scene/night-kit";
 import { OfficeScene } from "../scene/office-scene";
 import { OFFICE_SUPPLIES } from "../scene/office-supplies";
 import type { Form, VisitPace } from "./form";
@@ -73,7 +74,26 @@ const OFFICE_VISIT_MENU: readonly IdleGroup[] = [
       ["party", "庆祝上线"],
     ],
   },
+  { title: "隐藏剧情", actions: [["nightshift", "趁他睡着来帮忙"]] },
 ];
+
+/** 攒下来的便利贴跨会话记着。存不了、读不出来就算了：只是少几张贴纸。 */
+const NOTES_KEY = "florkpet.living.office.notes";
+
+function rememberNotes(board: NoteBoard): void {
+  try {
+    board.load(JSON.parse(localStorage.getItem(NOTES_KEY) ?? "null"));
+  } catch {
+    // 没有 localStorage，或者存的东西坏了。
+  }
+  board.onChange = () => {
+    try {
+      localStorage.setItem(NOTES_KEY, JSON.stringify(board.kept));
+    } catch {
+      // 同上。
+    }
+  };
+}
 
 /** 调试读数：工单、屏幕、他的状态、桌上的东西。 */
 function status(stage: OfficeScene): string {
@@ -86,6 +106,7 @@ function status(stage: OfficeScene): string {
     `工位  主角${layer}  椅子 ${stage.chairRoll}`,
     `工单 #${work.shipped + 1}  ${work.written.toFixed(1)}/${ticket.lines} 行  bug ${work.solved}/${ticket.bugs.length}  屏幕${screen}`,
     `困 ${work.fatigue.toFixed(2)}  咖啡劲 ${work.caffeine.toFixed(2)}  杯子${cup}  眼镜${glasses.worn ? "戴着" : "在桌上"}`,
+    `便利贴 ${stage.notes.count}/${NOTE_IDS.length} 款${stage.helping ? "  同事正替他干活" : stage.surprise ? "  有人来过，他还不知道" : ""}`,
   ].join("\n");
 }
 
@@ -94,9 +115,11 @@ function status(stage: OfficeScene): string {
  * 困了靠着喝口咖啡或茶，喝完走出画面去续；太困又没人理就趴在桌上睡；写完交工单（behavior/office-routine.ts）。
  * 甩他掉文具，甩满 5 秒他自己攥住光标、一脸社畜地跳下来回正（behavior/office-antics.ts）。
  * 隔几分钟有同事来串门：送咖啡、击掌、指 bug、老板巡视……（cast/office-visits.ts）。控制台的隐藏入口是桌上的便利贴。
+ * 他睡着了、你又好几分钟没动鼠标的话，会有同事溜进来替他把活干完（cast/office/nightshift.ts）。
  */
 export function officeForm(seed = 1): Form<OfficeScene> {
   const stage = new OfficeScene(seed ^ 0x51f15e);
+  rememberNotes(stage.notes);
   return {
     id: "office",
     stage,
@@ -110,7 +133,8 @@ export function officeForm(seed = 1): Form<OfficeScene> {
       usualPace: "usual",
       style: { protest: "let go!", shed: (dt, motor) => void ctx.effects.emitSwingLitter(dt, motor, OFFICE_SUPPLIES) },
       menu: OFFICE_VISIT_MENU,
-      whyNot: "现在叫不来：还有人在，或者他正睡着、走开了、被拎着。碰杯要他杯子里还有喝的；再送一摞文件，得等桌上那摞清掉。",
+      whyNot:
+        "现在叫不来：还有人在，或者他正睡着、走开了、被拎着。碰杯要他杯子里还有喝的；再送一摞文件、趁他睡着来帮忙，都得等桌上那摞清掉。",
     }),
     panel: () => ({ idle: OFFICE_IDLE, entry: "桌上的便利贴" }),
     status: () => status(stage),
