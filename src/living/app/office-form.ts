@@ -2,6 +2,7 @@ import { OfficeAntics } from "../behavior/office-antics";
 import { OfficeRoutine, type OfficePerformable } from "../behavior/office-routine";
 import { officeVisits } from "../cast/office-visits";
 import type { IdleGroup } from "../devtools/dev-panel";
+import { backToWork, hello, secret } from "../motion/greetings";
 import { OFFICE_SPRITES } from "../render/office-art";
 import { OfficePainter } from "../render/office-painter";
 import { NOTE_IDS, type NoteBoard } from "../scene/night-kit";
@@ -111,7 +112,7 @@ function status(stage: OfficeScene): string {
 }
 
 /**
- * B 形态：程序员工位（网址带 `?form=office`）。他坐在转椅上写代码：撞上 bug 就改，难找的戴上眼镜凑近了看；
+ * B 形态：程序员工位（控制台最底下翻面，或者网址带 `?form=office`）。他坐在转椅上写代码：撞上 bug 就改，难找的戴上眼镜凑近了看；
  * 困了靠着喝口咖啡或茶，喝完走出画面去续；太困又没人理就趴在桌上睡；写完交工单（behavior/office-routine.ts）。
  * 甩他掉文具，甩满 5 秒他自己攥住光标、一脸社畜地跳下来回正（behavior/office-antics.ts）。
  * 他和几个同事（也是朋友）一起照看着一个公益服务器，隔几分钟就有人来串门：送咖啡、击掌、一起看片子、指 bug、交工单……
@@ -137,6 +138,7 @@ export function officeForm(seed = 1): Form<OfficeScene> {
       whyNot:
         "现在叫不来：还有人在，或者他正睡着、走开了、被拎着。碰杯要他杯子里还有喝的；再交一摞工单、趁他睡着来帮忙，都得等桌上那摞清掉。",
     }),
+    greeting: (ctx, first) => (first ? secret(ctx) : ctx.rng.chance(0.6) ? backToWork(ctx) : hello(ctx)),
     panel: () => ({ idle: OFFICE_IDLE, entry: "桌上的便利贴" }),
     status: () => status(stage),
     phase: () => `${stage.work.mood} ${stage.work.written.toFixed(1)}/${stage.work.ticket.lines} bug ${stage.work.solved}/${stage.work.ticket.bugs.length}`,

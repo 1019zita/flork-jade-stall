@@ -351,6 +351,22 @@ export function* waveHand(ctx: ActorContext, times = 5, side: Side = "R"): Scrip
   yield 0.4;
 }
 
+/** “嘘”的时候手腕在哪儿：食指正好竖在嘴前（身体局部）。 */
+const SHUSH: Vec2 = { x: 36.5, y: -51 };
+
+/** 食指竖在嘴前面，“shh…”，停 `seconds` 秒再放下（只管手和气泡；什么表情、看哪儿、收尾由外面管）。 */
+export function* shush(ctx: ActorContext, seconds = 1.45): Script {
+  const { motor, speech } = ctx;
+  motor.override("pointR", 1);
+  motor.aimFingers("R", -1.5);
+  holdLocal(ctx, "R", SHUSH, SPRING.gesture);
+  speech.say({ text: "shh…" }, seconds + 0.25);
+  yield seconds;
+  motor.override("pointR", null);
+  motor.aimFingers("R", null);
+  motor.releaseHand("R");
+}
+
 /** 挥手打招呼。 */
 export function* wave(ctx: ActorContext, toward: Point): Script {
   const { motor, speech } = ctx;

@@ -98,7 +98,8 @@ export class Compositor<S extends Stage = Stage> {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly sprites: SpriteStore,
-    readonly stagePainter: StagePainter<S>,
+    /** 这个形态的画家；翻到另一面时换掉。 */
+    public stagePainter: StagePainter<S>,
   ) {}
 
   render(view: View, frame: Frame<S>): void {

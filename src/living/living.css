@@ -24,6 +24,12 @@ body.gallery {
   touch-action: none;
 }
 
+/* 翻面时整张卡片绕竖轴转过去（living-app 每拍设 transform，见 app/turntable.ts）；平时不设，不多占一层合成。 */
+#living-host .card {
+  position: absolute;
+  inset: 0;
+}
+
 /* 画布只铺在有内容的地方（位置和尺寸由 living-app 按内容逐帧设置，见 follow-canvas.ts）。 */
 #living-host canvas.stage {
   position: absolute;
@@ -39,7 +45,7 @@ body.browser-preview #living-host {
     #eef1f4;
 }
 
-/* 控制台：发布版默认隐藏（入口：连点摊位前的小招牌 5 下）；位置由 living-app 放在摊位旁边。 */
+/* 控制台：发布版默认隐藏（入口：连点摊位前的小招牌、工位桌上的便利贴 5 下）；放在场景旁边（app/panel-placement.ts）。 */
 #living-dev {
   position: fixed;
   left: 8px;
@@ -135,6 +141,38 @@ body.browser-preview #living-host {
 #living-dev .page {
   padding: 4px 12px 12px;
   overflow: auto;
+}
+
+/* 最底下一行：翻面。两个按钮连成一片，亮着的是朝着你的那一面。 */
+#living-dev footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 7px;
+  border-top: 1.5px dashed #cfc9ba;
+}
+
+#living-dev footer .label {
+  color: #8a857a;
+}
+
+#living-dev .sides {
+  display: flex;
+}
+
+#living-dev .sides button {
+  padding: 2px 14px;
+  border-radius: 0;
+}
+
+#living-dev .sides button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+#living-dev .sides button:last-child {
+  border-radius: 0 8px 8px 0;
+  margin-left: -1.5px;
 }
 
 #living-dev h3 {

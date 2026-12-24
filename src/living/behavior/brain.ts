@@ -301,6 +301,18 @@ export class Brain {
     return this.play(name, script, PRIORITY.cue);
   }
 
+  /**
+   * 你翻到他这一面来了（app/session.ts 的 arrive）：他闲着、或者只是在打发时间，就停下来打个招呼。
+   * 正干着活、睡着、手里拿着东西、有客人在，就接着忙自己的，返回 false。
+   */
+  greet(make: () => Script): boolean {
+    const { motor, stage } = this.ctx;
+    const { name } = this.runner;
+    const free = name === null || this.routine.idleOptions.some((o) => o.name === name);
+    if (!free || !this.available || stage.allProps().some((p) => p.heldBy(motor))) return false;
+    return this.play("greet", make(), PRIORITY.cue);
+  }
+
   /** 来访的戏演不下去了（来人被拎走了、走开了）：他正演着的那一段（`name`）也停下来，接着忙自己的。 */
   stop(name: string): void {
     if (this.runner.name === name) this.runner.cancel();

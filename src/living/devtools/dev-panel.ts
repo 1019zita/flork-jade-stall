@@ -12,6 +12,7 @@ import { CELL, sampleBranch, stillJadePainter, type BranchCell } from "./jade-ga
  *   也可以让 Flork 当场换成这块料，按流程一步步做或快进做完。
  * - 闲置：和营业无关的小动作（由形态给出，见 {@link PanelHooks.idle}）。
  * - 来客：多久来一次（可以勿扰），也可以现在就叫一场来看（{@link PanelHooks.visiting}）。
+ * - 最底下一行是翻面：赌石摊的小老板和写代码的程序员是同一个 Flork 的两面（{@link PanelHooks.sides}）。
  * - 发布版默认不显示，入口是隐藏的（见 living-app 的连点入口：摊位前的小招牌、工位桌上的便利贴）。
  */
 
@@ -62,7 +63,17 @@ export interface VisitingHooks {
   whyNot: string;
 }
 
+/** 翻面：它有哪几面、现在是哪一面。 */
+export interface SidesHooks {
+  /** 每一面：按钮上的字，鼠标停上去的说明。 */
+  readonly list: ReadonlyArray<{ readonly id: string; readonly label: string; readonly hint: string }>;
+  /** 朝着你的是哪一面（正在翻的时候是要翻到的那一面）。 */
+  current(): string;
+  turnTo(id: string): void;
+}
+
 export interface PanelHooks {
+  sides: SidesHooks;
   onExpression(id: ExpressionId): void;
   /** 直接叫它做某个动作（不认识的名字什么都不做，见 Routine.performer）。 */
   onAction(name: string): void;
@@ -149,6 +160,7 @@ export class ControlPanel {
   private readonly speedButtons: Array<{ button: HTMLButtonElement; value: number }> = [];
   private readonly toggleButtons: Array<{ button: HTMLButtonElement; toggle: PanelToggle }> = [];
   private readonly paceButtons: Array<{ button: HTMLButtonElement; id: string }> = [];
+  private readonly sideButtons: Array<{ button: HTMLButtonElement; id: string }> = [];
   /** 营业页（形态有营业流程时才有）。 */
   private readonly business: BusinessPage | null;
 
@@ -179,7 +191,10 @@ export class ControlPanel {
     const tabs = el("nav", "tabs");
     for (const [id, label] of TABS) {
       if (id === "business" && !hooks.business) continue;
-      const b = button(label, () => this.setTab(id));
+      const b = button(label, () => {
+        localStorage.setItem(TAB_KEY, id);
+        this.setTab(id);
+      });
       this.tabButtons.set(id, b);
       tabs.appendChild(b);
     }
@@ -283,6 +298,24 @@ export class ControlPanel {
     settings.appendChild(this.readoutEl);
     settings.appendChild(el("div", "hint", `隐藏入口：连点${hooks.entry} 5 下，打开或关上控制台。`));
 
+    // ---------------- 翻面 ----------------
+    // 放在最底下：面板贴着地面往上长，哪一页都一样高低，来回翻的时候按钮不挪地方。
+    const footer = el("footer");
+    footer.appendChild(el("span", "label", "翻面"));
+    const sides = el("div", "sides");
+    for (const { id, label, hint } of hooks.sides.list) {
+      const b = button(label, () => {
+        hooks.sides.turnTo(id);
+        this.refresh(true);
+      });
+      b.title = `${hint}。翻过去的时候，这一面停在这一刻，翻回来接着演`;
+      this.sideButtons.push({ button: b, id });
+      sides.appendChild(b);
+    }
+    footer.appendChild(sides);
+    root.appendChild(footer);
+
+    // 记住的是人点过的那一页：这一面没有那一页（工位没有营业页）就先看别的，不忘掉。
     const saved = localStorage.getItem(TAB_KEY) as TabId | null;
     this.setTab(saved && this.pages.has(saved) ? saved : this.business ? "business" : "idle");
   }
@@ -291,19 +324,13 @@ export class ControlPanel {
     return !this.root.hidden;
   }
 
-  show(placement?: PanelPlacement): void {
-    if (placement) this.place(placement);
+  show(): void {
     this.root.hidden = false;
     this.refresh(true);
   }
 
   hide(): void {
     this.root.hidden = true;
-  }
-
-  toggle(placement?: PanelPlacement): void {
-    if (this.visible) this.hide();
-    else this.show(placement);
   }
 
   place(p: PanelPlacement): void {
@@ -330,6 +357,8 @@ export class ControlPanel {
   private refresh(force: boolean): void {
     if (this.root.hidden) return;
     this.autoButton.classList.toggle("on", this.hooks.autonomy.get());
+    const side = this.hooks.sides.current();
+    for (const { button: b, id } of this.sideButtons) b.classList.toggle("on", id === side);
     const speed = this.hooks.speed.get();
     for (const { button: b, value } of this.speedButtons) b.classList.toggle("on", Math.abs(value - speed) < 1e-6);
     if (this.tab === "settings") {
@@ -354,7 +383,6 @@ export class ControlPanel {
 
   private setTab(id: TabId): void {
     this.tab = id;
-    localStorage.setItem(TAB_KEY, id);
     for (const [tab, b] of this.tabButtons) b.classList.toggle("active", tab === id);
     for (const [tab, page] of this.pages) page.hidden = tab !== id;
     this.refresh(true);

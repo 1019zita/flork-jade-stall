@@ -1,31 +1,31 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Brain } from "../behavior/brain";
-import { Actor } from "../cast/actor";
-import { Director } from "../cast/director";
+import type { Brain } from "../behavior/brain";
+import type { Actor } from "../cast/actor";
+import type { Director } from "../cast/director";
 import { clamp, distance, distanceToPolyline, pointInPolygon, type Vec2 } from "../core/math";
-import { Rng } from "../core/random";
 import { ContactSheet } from "../devtools/contact-sheet";
-import { ControlPanel, type PanelPlacement } from "../devtools/dev-panel";
-import { actorContext } from "../motion/action-library";
-import { CharacterMotor } from "../motion/motor";
+import { ControlPanel, type PanelHooks, type PanelPlacement } from "../devtools/dev-panel";
+import type { CharacterMotor } from "../motion/motor";
 import { Compositor, type Frame, type View } from "../render/compositor";
 import { FollowRect, type PixelRect } from "../render/follow-canvas";
 import { VisualSampler } from "../render/visual-signature";
 import { SpriteStore, spriteHit } from "../render/images";
-import { GROUND_OFFSET, SIDES } from "../rig/flork-model";
+import { SIDES } from "../rig/flork-model";
 import { SHARED_SPRITES } from "../scene/assets";
-import { Effects } from "../scene/effects";
-import type { ActorHit, Stage, StageHit } from "../scene/stage";
+import type { Effects } from "../scene/effects";
+import type { ActorHit, ScreenBounds, Stage, StageHit } from "../scene/stage";
 import { JadePiece } from "../jade/piece";
 import { BrowserWindowShell } from "../../shell/window/browser-window-shell";
 import { PassthroughController } from "../../shell/window/passthrough-controller";
 import { TauriWindowShell } from "../../shell/window/tauri-window-shell";
 import type { WindowShell } from "../../shell/window/window-shell";
-import type { Form, Visiting } from "./form";
+import type { Form, FormId } from "./form";
+import { firstForm, FORM_IDS, FORMS } from "./forms";
 import { FramePacer, pacingEpsilon } from "./frame-pacer";
-import { officeForm } from "./office-form";
-import { stallForm } from "./stall-form";
+import { placePanel } from "./panel-placement";
+import { Session } from "./session";
 import { TapCounter } from "./tap-counter";
+import { Turntable } from "./turntable";
 
 /** 固定步长：120 Hz。渲染频率与模拟解耦，慢放/掉帧都不改变运动结果。 */
 const STEP = 1 / 120;
@@ -34,12 +34,15 @@ const CLICK_SLOP_PX = 5;
 const BASE_SCALE = 2.6;
 /** 场景离屏幕左右边的最小距离（CSS 像素）。 */
 const STAGE_MARGIN = 12;
-/** 场景在屏幕上的位置（0 最左 → 1 最右），按形态分别跨会话记住（摊位：florkpet.living.stall）。 */
-const stageKey = (form: Form): string => `florkpet.living.${form.id}`;
+/** 上次停在哪一面，跨会话记住。 */
+const FORM_KEY = "florkpet.living.form";
+/** 场景在屏幕上的位置（0 最左 → 1 最右），跨会话记住（摊位：florkpet.living.stall）。翻面的时候位置跟着过去。 */
+const stageKey = (id: FormId): string => `florkpet.living.${id}`;
 /** 来访的节奏选了哪一档，按形态分别跨会话记住。 */
-const paceKey = (form: Form): string => `${stageKey(form)}.visits`;
-/** 控制台宽度（CSS 像素，和 living.css 一致）。 */
-const PANEL_WIDTH = 360;
+const paceKey = (id: FormId): string => `${stageKey(id)}.visits`;
+/** 翻面时镜头离布景多远（CSS 像素）；台上最远的人离转轴更远的话，跟着退后到这么多倍，免得从镜头跟前甩过去。 */
+const TURN_CAMERA = 1500;
+const TURN_ROOM = 1.8;
 /** 每隔多久核对一次窗口是否还铺满工作区（分辨率、缩放、任务栏变化）。 */
 const REFIT_MS = 2000;
 /** 省电节拍（画面静止或只在慢慢漂移时）：用定时器推进模拟，不订阅显示器刷新。 */
@@ -76,10 +79,20 @@ interface PointerState {
  * 角色可以被拎到屏幕任何地方甩、扔，落到屏幕地面上再自己走回去。画布只铺在有内容的地方。
  *
  * 外壳和形态无关：场景、画法、本职工作、来访的戏都来自 {@link Form}（A 形态赌石摊、B 形态程序员工位）。
- * 每一步：主角的大脑 → 导演（来访的人的戏）→ 各人的身体 → 场景 → 特效。
+ * 这两个形态是同一个 Flork 的两面，各是一个 {@link Session}：外壳只推进、只画朝着你的那一面，
+ * 控制台里一按就翻过去（{@link flip}），另一面停在那一刻等你翻回来。
  */
 export class LivingApp {
   private canvas!: HTMLCanvasElement;
+  /** 装画布的那张卡片：铺满窗口，翻面时整张绕竖轴转（living.css）。 */
+  private card!: HTMLElement;
+  private readonly turntable = new Turntable();
+  /** 这一次翻面的竖轴立在窗口哪儿、镜头离多远（CSS 像素）。 */
+  private readonly pivot = { x: 0, y: 0, camera: TURN_CAMERA };
+  /** 正要翻过去的那一面（从按下按钮到转稳）；没在翻是 null。 */
+  private turningTo: FormId | null = null;
+  /** 这次打开以后，他已经冲你“嘘”过了（头一回被翻过来撞见）。 */
+  private hushed = false;
   /** 世界 → 窗口 CSS 像素（命中测试、光标换算都用它）。 */
   private view: View = { scale: BASE_SCALE, ox: 0, oy: 0, dpr: 1, width: 0, height: 0 };
   /** 画布在窗口里的位置（设备像素）。 */
@@ -89,22 +102,18 @@ export class LivingApp {
   private focusView: View | null = null;
   private stageFrac = 1;
   private readonly sprites = new SpriteStore();
-  private form!: Form;
-  private stage!: Stage;
-  /** 主角和他的身体（= actor.motor）。 */
-  private actor!: Actor;
-  private motor!: CharacterMotor;
-  private effects!: Effects;
-  private brain!: Brain;
-  /** 安排别的 Flork 来访（形态给的戏）。 */
-  private director!: Director;
-  private visiting!: Visiting;
-  /** 来访的节奏现在是哪一档（VisitPace.id）。 */
-  private visitPace = "";
+  /** 朝着你的这一面。 */
+  private session!: Session;
+  /** 搭好的几面：第一次要用到时才搭，之后一直留着。 */
+  private readonly sessions = new Map<FormId, Promise<Session>>();
+  private params = new URLSearchParams();
+  private seed = 1;
   private compositor!: Compositor;
   private shell!: WindowShell;
   private passthrough: PassthroughController | null = null;
   private panel: ControlPanel | null = null;
+  /** 控制台现在开在哪儿（翻面以后尽量不挪，见 {@link placePanel}）。 */
+  private panelAt: PanelPlacement | null = null;
   /** 控制台的隐藏入口：3 秒内连点 5 下（摊位上是招牌）。 */
   private readonly panelTaps = new TapCounter(5, 3);
 
@@ -136,59 +145,58 @@ export class LivingApp {
 
   constructor(private readonly host: HTMLElement) {}
 
+  // 朝着你的这一面台上的人和东西（换一面，它们一起换）。
+  private get form(): Form {
+    return this.session.form;
+  }
+  private get stage(): Stage {
+    return this.session.stage;
+  }
+  /** 主角的身体。 */
+  private get motor(): CharacterMotor {
+    return this.session.motor;
+  }
+  private get effects(): Effects {
+    return this.session.effects;
+  }
+  private get brain(): Brain {
+    return this.session.brain;
+  }
+  private get director(): Director {
+    return this.session.director;
+  }
+
   async start(): Promise<void> {
     const params = new URLSearchParams(location.search);
     const tauri = isTauri();
     if (!tauri) document.body.classList.add("browser-preview");
+    this.params = params;
     this.zoom = Number(params.get("zoom") ?? "1") || 1;
     this.debug = params.has("debug");
-
     // 每次打开都是新的一天：进什么石头、先来哪位客人都不一样。`?seed=数字` 固定下来，能一模一样地重来一遍。
-    const seed = Number(params.get("seed")) || Math.floor(Math.random() * 0x7fffffff) + 1;
-    const rng = new Rng(seed);
-    // 形态：默认是赌石摊；`?form=office` 是程序员工位（B 形态，还在搭）。
-    this.form = params.get("form") === "office" ? officeForm(seed) : stallForm(seed, params);
-    this.stage = this.form.stage;
+    this.seed = Number(params.get("seed")) || Math.floor(Math.random() * 0x7fffffff) + 1;
 
+    this.card = document.createElement("div");
+    this.card.className = "card";
     this.canvas = document.createElement("canvas");
     this.canvas.className = "stage";
-    this.host.appendChild(this.canvas);
-    this.stageFrac = clamp(Number(localStorage.getItem(stageKey(this.form)) ?? "1") || 0, 0, 1);
+    this.card.appendChild(this.canvas);
+    this.host.appendChild(this.card);
+
+    // 上次停在哪一面、摆在屏幕哪儿，就从哪儿接着来。
+    const first = firstForm(params.get("form"), localStorage.getItem(FORM_KEY));
+    this.stageFrac = clamp(Number(localStorage.getItem(stageKey(first)) ?? "1") || 0, 0, 1);
     if (tauri) {
       // 先把窗口铺满工作区再开始画（窗口透明、还没画东西，所以看不到跳变）。
       await this.fitWorkArea();
       window.setInterval(() => void this.fitWorkArea(), REFIT_MS);
     }
+    const shared = this.sprites.loadAll(SHARED_SPRITES);
+    this.session = await this.raise(first);
+    await shared;
     this.resize();
     window.addEventListener("resize", () => this.resize());
-
-    await this.sprites.loadAll({ ...SHARED_SPRITES, ...this.form.sprites });
-
-    const stage = this.stage;
-    stage.attachSprites(this.sprites);
-    this.applyScreen();
-    const home = stage.home;
-    this.motor = new CharacterMotor(stage.environment(), { x: home.x, y: home.floorY - GROUND_OFFSET }, { facing: home.facing, seed });
-    // 开张时坐着（摊位上是桌子后面的凳子，等客；工位上是转椅。开始干活时再跳下来）。
-    this.motor.seatAt(stage.seat());
-    this.actor = new Actor("host", this.motor);
-    this.effects = new Effects(rng);
-    const ctx = actorContext(this.actor, stage, this.effects, rng);
-    this.brain = new Brain(ctx, this.form.routine(ctx), (host) => this.form.antics(ctx, host));
-    this.brain.autonomy = !params.has("still");
-    // 导演用自己的随机数（种子由主种子派生）：没有来访时主角的表演和以前一模一样。`?novisits` 关掉来访。
-    this.visiting = this.form.visiting(ctx);
-    const { visits, paces, usualPace, style } = this.visiting;
-    const saved = localStorage.getItem(paceKey(this.form));
-    this.visitPace = params.has("novisits") ? "off" : paces.some((p) => p.id === saved) ? saved! : usualPace;
-    const timing = paces.find((p) => p.id === this.visitPace)?.timing;
-    this.director = new Director(ctx, this.brain, visits, Math.imul(seed, 0x9e3779b1) ^ 0x5bd1e995, { ...style, ...timing });
-    this.director.enabled = timing != null;
-    this.brain.onForceRelease = () => this.forceReleasePointer();
-    this.motor.events.landed = (impact, at) => {
-      this.effects.puff({ x: at.x, y: stage.floorAt(at.x) }, Math.min(1.5, impact / 600));
-      this.brain.landed(impact);
-    };
+    document.title = FORMS[first].title;
     this.compositor = new Compositor(this.canvas, this.sprites, this.form.painter);
     this.visual = new VisualSampler(this.form.painter);
     if (params.get("style") === "pixel") this.compositor.style = "pixel";
@@ -206,49 +214,125 @@ export class LivingApp {
     }
 
     // 控制台：发布版默认不显示，入口是隐藏的（连点摊位前的小招牌 / 工位桌上的便利贴 5 下）；开发模式或网址带 `?dev` 时一开始就打开。
-    const panelRoot = document.querySelector<HTMLElement>("#living-dev");
-    if (panelRoot && !params.has("nodev")) {
-      this.panel = new ControlPanel(panelRoot, {
-        ...this.form.panel(this.brain),
-        onExpression: (id) => {
-          this.brain.runner.cancel();
-          this.motor.clearOverrides();
-          this.motor.setExpression(id);
-        },
-        onAction: (name) => this.brain.perform(name),
-        visit: (name) => this.director.stageVisit(name),
-        visiting: {
-          paces: paces.map((p) => [p.id, p.label] as const),
-          pace: { get: () => this.visitPace, set: (id) => this.setVisitPace(id) },
-          menu: this.visiting.menu,
-          whyNot: this.visiting.whyNot,
-        },
-        autonomy: { label: "自己忙", get: () => this.brain.autonomy, set: (v) => (this.brain.autonomy = v) },
-        speed: { get: () => this.slowmo, set: (v) => (this.slowmo = v) },
-        toggles: [
-          {
-            label: "像素风",
-            get: () => this.compositor.style === "pixel",
-            set: (v) => (this.compositor.style = v ? "pixel" : "ink"),
-          },
-          {
-            label: "线条抖动",
-            get: () => this.compositor.painter.style.boil > 0,
-            set: (v) => (this.compositor.painter.style.boil = v ? 0.16 : 0),
-          },
-          { label: "调试叠加", get: () => this.debug, set: (v) => (this.debug = v) },
-          { label: "省电节拍", get: () => this.pacingEnabled, set: (v) => (this.pacingEnabled = v) },
-        ],
-        readout: () => this.readout(),
-      });
-      if (import.meta.env.DEV || params.has("dev")) this.panel.show(this.panelPlacement());
-    }
+    this.buildPanel();
+    if (import.meta.env.DEV || params.has("dev")) this.showPanel(null);
 
     if (import.meta.env.DEV) (window as unknown as { __living: LivingApp }).__living = this;
 
     this.last = performance.now();
     this.pace.since = this.last;
     this.schedule();
+  }
+
+  // ------------------------------------------------------------------
+  // 两面
+  // ------------------------------------------------------------------
+
+  /** 要用到哪一面就搭哪一面：贴图加载好，场景摆好，人坐好。搭过的一直留着。 */
+  private raise(id: FormId): Promise<Session> {
+    let session = this.sessions.get(id);
+    if (!session) {
+      session = this.build(id);
+      this.sessions.set(id, session);
+    }
+    return session;
+  }
+
+  private async build(id: FormId): Promise<Session> {
+    const { params, seed, sprites } = this;
+    const form = FORMS[id].make(seed, params);
+    const { stage } = form;
+    await sprites.loadAll(form.sprites);
+    stage.attachSprites(sprites);
+    stage.screen = this.screenOf(this.viewFor(stage), stage);
+    // `?novisits` 关掉来访，`?still` 让他别自己动。
+    const session = new Session(form, seed, params.has("novisits") ? "off" : localStorage.getItem(paceKey(id)));
+    session.brain.autonomy = !params.has("still");
+    session.brain.onForceRelease = () => this.forceReleasePointer();
+    return session;
+  }
+
+  /**
+   * 翻到另一面（控制台最底下那一行）：整块布景像一张卡片绕竖轴转过去，转到侧面、看不见的那一下换成另一面。
+   * 这一面就停在这一刻，翻回来接着演。
+   */
+  async flip(id: FormId): Promise<void> {
+    if (this.turningTo !== null || id === this.form.id) return;
+    this.turningTo = id;
+    try {
+      const next = await this.raise(id);
+      this.dropPointer();
+      // 往哪边翻过去，就从哪边翻回来。竖轴立在两面正中，底边钉在任务栏上沿：转的时候地面不动。
+      const way = FORM_IDS.indexOf(id) > FORM_IDS.indexOf(this.form.id) ? 1 : -1;
+      const middle = (session: Session): number => {
+        const { scale, ox } = this.viewFor(session.stage);
+        const { x0, x1 } = session.stage.frame;
+        return ((x0 + x1) / 2) * scale + ox;
+      };
+      this.pivot.x = (middle(this.session) + middle(next)) / 2;
+      this.pivot.y = this.view.height - 1;
+      this.standBack();
+      this.turntable.turn(way, {
+        edge: () => this.show(next),
+        square: () => {
+          if (this.session.arrive(way, !this.hushed)) this.hushed = true;
+        },
+      });
+      this.wake();
+    } catch (error) {
+      console.error("[living] the other side failed to load", error);
+      this.sessions.delete(id);
+      this.turningTo = null;
+    }
+  }
+
+  /** 换上另一面（转到侧面、什么都看不见的那一下）。人调过的那些——自己忙不忙、画风、快慢、摆在屏幕哪儿——都跟着过去。 */
+  private show(next: Session): void {
+    const { autonomy } = this.brain;
+    const cursor = this.cursor && { x: this.cursor.x * this.view.scale + this.view.ox, y: this.cursor.y * this.view.scale + this.view.oy };
+    this.session = next;
+    next.brain.autonomy = autonomy;
+    this.compositor.stagePainter = next.form.painter;
+    this.visual.stagePainter = next.form.painter;
+    this.layout();
+    this.standBack();
+    if (cursor) this.cursor = this.toWorld(cursor.x, cursor.y);
+
+    const { id } = next.form;
+    localStorage.setItem(FORM_KEY, id);
+    localStorage.setItem(stageKey(id), this.stageFrac.toFixed(4));
+    document.title = FORMS[id].title;
+    // 网址里点了名的跟着改：刷新以后还是这一面。
+    if (this.params.has("form")) {
+      this.params.set("form", id);
+      history.replaceState(history.state, "", `${location.pathname}?${this.params}${location.hash}`);
+    }
+
+    const open = this.panel?.visible ?? false;
+    this.buildPanel();
+    if (open) this.showPanel(this.panelAt);
+  }
+
+  /** 镜头离布景多远：台上的人离竖轴越远（来访的刚走进画面），就退得越后。 */
+  private standBack(): void {
+    const { scale, ox } = this.view;
+    const { x0, x1 } = this.compositor.contentBounds(this.frameState());
+    const reach = Math.max(this.pivot.x - (x0 * scale + ox), x1 * scale + ox - this.pivot.x);
+    this.pivot.camera = Math.max(TURN_CAMERA, TURN_ROOM * reach);
+  }
+
+  /** 翻面的一拍：转过一点，把角度交给 CSS；转稳了就撤掉。 */
+  private turn(dt: number): void {
+    this.turntable.step(dt);
+    const { style } = this.card;
+    if (!this.turntable.turning) {
+      style.transform = "";
+      this.turningTo = null;
+      return;
+    }
+    const { x, y, camera } = this.pivot;
+    style.transformOrigin = `${x}px ${y}px`;
+    style.transform = `perspective(${camera}px) rotateY(${this.turntable.angle}deg)`;
   }
 
   // ------------------------------------------------------------------
@@ -263,6 +347,7 @@ export class LivingApp {
   private tick(now: number): void {
     const real = Math.min(MAX_CATCH_UP, Math.max(0, (now - this.last) / 1000));
     this.last = now;
+    if (this.turntable.turning) this.turn(real);
     this.acc += real * this.slowmo;
     while (this.acc >= STEP) {
       this.step(STEP);
@@ -333,7 +418,8 @@ export class LivingApp {
       // 画布要挪位置或改尺寸：改尺寸会清空画布，挪位置不重画会错位，都必须这一拍画。
       !sameRect(rect, this.canvasRect),
     );
-    this.live = decision.live;
+    // 翻面时画面本身可以不重画，转动要跟着显示器刷新走。
+    this.live = decision.live || this.turntable.turning;
     if (cadence !== null && cadenceFrame !== null && !this.live) {
       const left = ((cadenceFrame + 1) / cadence - this.time) / Math.max(0.05, this.slowmo);
       this.napMs = clamp(left * 1000 + 1, 4, 1000 / cadence + 1);
@@ -363,7 +449,7 @@ export class LivingApp {
   }
 
   private frameState(debug = this.debug): Frame {
-    return { host: this.actor, visitors: this.director.visitors, stage: this.stage, effects: this.effects, time: this.time, debug };
+    return this.session.frame(this.time, debug);
   }
 
   /** 本拍画布该铺在哪里（设备像素）：只铺在有内容的地方（场景 + 角色 + 特效），跟着内容长大、回落。 */
@@ -485,57 +571,50 @@ export class LivingApp {
       this.cursor !== null &&
       distance(this.cursor, head.center) < 22 &&
       this.cursor.y < head.center.y + 10;
-    this.brain.update(dt, { cursor: this.cursor, cursorIdle, cursorSpeed: this.cursorSpeed, overHead });
-    this.director.update(dt);
-    this.actor.step(dt);
-    for (const visitor of this.director.visitors) visitor.step(dt);
-    this.stage.update(dt, this.motor);
-    this.effects.update(dt, this.stage.bounds());
+    this.session.step(dt, { cursor: this.cursor, cursorIdle, cursorSpeed: this.cursorSpeed, overHead });
   }
 
   // ------------------------------------------------------------------
   // 视图与坐标
   // ------------------------------------------------------------------
 
-  /**
-   * 窗口（= 屏幕工作区）尺寸变化：场景立在底边上，大小与原来小窗里一致；屏幕太小时才缩小到放得下。
-   */
+  /** 窗口（= 屏幕工作区）尺寸变化。 */
   private resize(): void {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const dpr = window.devicePixelRatio || 1;
-    const frame = this.stage.frame;
-    const span = frame.x1 - frame.x0;
-    const fit = Math.min((width - 2 * STAGE_MARGIN) / span, height / frame.fitHeight);
-    const scale = Math.max(0.5, Math.min(BASE_SCALE * this.zoom, fit));
-    // 前排地面（摊位的桌腿着地处）贴着窗口底边：在 Tauri 里就是任务栏上沿。
-    const oy = height - 1 - frame.floor * scale;
-    this.view = { scale, ox: this.stageOx(width, scale), oy, dpr, width, height };
+    this.layout();
+    if (this.panel?.visible) this.placePanelAt(null);
+  }
+
+  /** 按窗口大小、这一面的场景重算视图，画布重新铺。 */
+  private layout(): void {
+    this.view = this.viewFor(this.stage);
+    const { width, height, dpr } = this.view;
     this.follow.reset();
     this.canvasRect = { x: -1, y: -1, w: 0, h: 0 };
     if (this.focusView) this.focusView = { ...this.focusView, dpr, width, height };
     this.applyScreen();
-    if (this.panel?.visible) this.panel.place(this.panelPlacement());
   }
 
-  /** 场景在屏幕上的水平位置 → 世界原点的水平偏移（CSS 像素）。 */
-  private stageOx(width: number, scale: number): number {
-    const frame = this.stage.frame;
-    const span = (frame.x1 - frame.x0) * scale;
-    const free = Math.max(0, width - 2 * STAGE_MARGIN - span);
-    return STAGE_MARGIN + this.stageFrac * free - frame.x0 * scale;
+  /** 场景在这个窗口里怎么摆：立在底边上，大小与原来小窗里一致；屏幕太小时才缩小到放得下。 */
+  private viewFor(stage: Stage): View {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const dpr = window.devicePixelRatio || 1;
+    const { frame } = stage;
+    const span = frame.x1 - frame.x0;
+    const fit = Math.min((width - 2 * STAGE_MARGIN) / span, height / frame.fitHeight);
+    const scale = Math.max(0.5, Math.min(BASE_SCALE * this.zoom, fit));
+    const free = Math.max(0, width - 2 * STAGE_MARGIN - span * scale);
+    // 前排地面（摊位的桌腿着地处）贴着窗口底边：在 Tauri 里就是任务栏上沿。
+    return { scale, ox: STAGE_MARGIN + this.stageFrac * free - frame.x0 * scale, oy: height - 1 - frame.floor * scale, dpr, width, height };
   }
 
-  /** 把窗口可见范围告诉场景（活动范围、空中的墙、天花板、屏幕地面）。 */
+  /** 窗口可见范围在世界里的位置（活动范围、空中的墙、天花板、屏幕地面）。 */
+  private screenOf(v: View, stage: Stage): ScreenBounds {
+    return { left: -v.ox / v.scale, right: (v.width - v.ox) / v.scale, top: -v.oy / v.scale, floor: stage.frame.floor };
+  }
+
   private applyScreen(): void {
-    if (!this.stage) return;
-    const v = this.view;
-    this.stage.screen = {
-      left: -v.ox / v.scale,
-      right: (v.width - v.ox) / v.scale,
-      top: -v.oy / v.scale,
-      floor: this.stage.frame.floor,
-    };
+    this.stage.screen = this.screenOf(this.view, this.stage);
   }
 
   /**
@@ -631,7 +710,8 @@ export class LivingApp {
     if (rect && clientX >= rect.left - padPx && clientX <= rect.right + padPx && clientY >= rect.top - padPx && clientY <= rect.bottom + padPx) {
       return true;
     }
-    if (!this.motor) return false;
+    // 正在翻面：谁也点不中。
+    if (this.turntable.turning) return false;
     return this.pick(this.toWorld(clientX, clientY), padPx / this.view.scale).target !== "none";
   }
 
@@ -663,7 +743,7 @@ export class LivingApp {
   private bindPointer(): void {
     const host = this.host;
     host.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || this.turntable.turning) return;
       const world = this.toWorld(event.clientX, event.clientY);
       const { target, visitor } = this.pick(world, 0);
       if (target === "none") return;
@@ -709,28 +789,7 @@ export class LivingApp {
     });
 
     const finish = (event: PointerEvent, cancelled: boolean): void => {
-      const pointer = this.pointer;
-      if (!pointer || pointer.id !== event.pointerId) return;
-      this.pointer = null;
-      this.passthrough?.setDragging(false);
-      if (pointer.target === "stage") {
-        if (!pointer.dragging && !cancelled && pointer.onPanelEntry && this.panelTaps.tap(event.timeStamp / 1000)) this.togglePanel();
-        if (pointer.dragging) {
-          localStorage.setItem(stageKey(this.form), this.stageFrac.toFixed(4));
-          // 松手：场景停下，人往前一冲。
-          if (this.stage.carriesHost(this.motor)) this.motor.kick("lean", clamp(pointer.stageVel * 0.006, -2.4, 2.4));
-        }
-        return;
-      }
-      const { visitor } = pointer;
-      const at = this.toWorld(event.clientX, event.clientY);
-      if (visitor) {
-        if (pointer.dragging) this.director.released(visitor);
-        else if (!cancelled) this.director.poke(visitor, at);
-        return;
-      }
-      if (pointer.dragging) this.brain.released();
-      else if (!cancelled) this.brain.poke(at);
+      if (this.pointer?.id === event.pointerId) this.endPointer(cancelled ? null : { x: event.clientX, y: event.clientY }, event.timeStamp);
     };
     host.addEventListener("pointerup", (event) => finish(event, false));
     host.addEventListener("pointercancel", (event) => finish(event, true));
@@ -739,14 +798,53 @@ export class LivingApp {
     host.addEventListener("lostpointercapture", (event) => finish(event, true));
   }
 
+  /** 松手。`at`：在窗口哪儿松开的；null 是被打断的（不算点击，拖着的照样放下）。 */
+  private endPointer(at: Vec2 | null, now: number): void {
+    const { pointer } = this;
+    if (!pointer) return;
+    this.pointer = null;
+    this.passthrough?.setDragging(false);
+    if (pointer.target === "stage") {
+      if (!pointer.dragging && at && pointer.onPanelEntry && this.panelTaps.tap(now / 1000)) this.togglePanel();
+      if (pointer.dragging) {
+        localStorage.setItem(stageKey(this.form.id), this.stageFrac.toFixed(4));
+        // 松手：场景停下，人往前一冲。
+        if (this.stage.carriesHost(this.motor)) this.motor.kick("lean", clamp(pointer.stageVel * 0.006, -2.4, 2.4));
+      }
+      return;
+    }
+    const { visitor } = pointer;
+    if (pointer.dragging) {
+      if (visitor) this.director.released(visitor);
+      else this.brain.released();
+      return;
+    }
+    if (!at) return;
+    const world = this.toWorld(at.x, at.y);
+    if (visitor) this.director.poke(visitor, world);
+    else this.brain.poke(world);
+  }
+
+  /** 要翻面了：正按着、拎着、拖着的都放下。 */
+  private dropPointer(): void {
+    const id = this.pointer?.id;
+    if (id === undefined) return;
+    this.endPointer(null, performance.now());
+    this.releaseCapture(id);
+  }
+
   /** 巨石撞框冲击波强行震脱鼠标拖拽，并同步解除穿透锁定。 */
   private forceReleasePointer(): void {
     const pointer = this.pointer;
     if (!pointer || pointer.target !== "actor") return;
     this.pointer = null;
     this.passthrough?.setDragging(false);
+    this.releaseCapture(pointer.id);
+  }
+
+  private releaseCapture(id: number): void {
     try {
-      this.host.releasePointerCapture(pointer.id);
+      this.host.releasePointerCapture(id);
     } catch {
       // 无头测试或浏览器已释放捕获时忽略。
     }
@@ -756,39 +854,72 @@ export class LivingApp {
   // 控制台
   // ------------------------------------------------------------------
 
-  /** 换一档来访的节奏（记住，下次打开还是这一档）。勿扰：不再安排新的，正在演的照常演完。 */
-  private setVisitPace(id: string): void {
-    const pace = this.visiting.paces.find((p) => p.id === id);
-    if (!pace) return;
-    this.visitPace = id;
-    localStorage.setItem(paceKey(this.form), id);
-    this.director.enabled = pace.timing !== null;
-    if (pace.timing) this.director.repace(pace.timing);
+  /** 按朝着你的这一面搭控制台（先关着）；翻面以后重搭一次。 */
+  private buildPanel(): void {
+    const root = document.querySelector<HTMLElement>("#living-dev");
+    if (root && !this.params.has("nodev")) this.panel = new ControlPanel(root, this.panelHooks());
+  }
+
+  private panelHooks(): PanelHooks {
+    const { session } = this;
+    const { form, brain, director, visiting } = session;
+    return {
+      ...form.panel(brain),
+      sides: {
+        list: FORM_IDS.map((id) => FORMS[id]),
+        current: () => this.turningTo ?? this.form.id,
+        turnTo: (id) => void this.flip(id as FormId),
+      },
+      onExpression: (id) => {
+        brain.runner.cancel();
+        session.motor.clearOverrides();
+        session.motor.setExpression(id);
+      },
+      onAction: (name) => brain.perform(name),
+      visit: (name) => director.stageVisit(name),
+      visiting: {
+        paces: visiting.paces.map((p) => [p.id, p.label] as const),
+        // 换一档就记住，下次打开还是这一档。
+        pace: { get: () => session.visitPace, set: (id) => void (session.setVisitPace(id) && localStorage.setItem(paceKey(form.id), id)) },
+        menu: visiting.menu,
+        whyNot: visiting.whyNot,
+      },
+      autonomy: { label: "自己忙", get: () => brain.autonomy, set: (v) => (brain.autonomy = v) },
+      speed: { get: () => this.slowmo, set: (v) => (this.slowmo = v) },
+      toggles: [
+        {
+          label: "像素风",
+          get: () => this.compositor.style === "pixel",
+          set: (v) => (this.compositor.style = v ? "pixel" : "ink"),
+        },
+        {
+          label: "线条抖动",
+          get: () => this.compositor.painter.style.boil > 0,
+          set: (v) => (this.compositor.painter.style.boil = v ? 0.16 : 0),
+        },
+        { label: "调试叠加", get: () => this.debug, set: (v) => (this.debug = v) },
+        { label: "省电节拍", get: () => this.pacingEnabled, set: (v) => (this.pacingEnabled = v) },
+      ],
+      readout: () => this.readout(),
+    };
   }
 
   private togglePanel(): void {
-    this.panel?.toggle(this.panelPlacement());
+    if (this.panel?.visible) this.panel.hide();
+    else this.showPanel(null);
   }
 
-  /**
-   * 控制台放在场景旁边：左边有地方就贴着场景左侧、底边齐地面；
-   * 场景被拖到最左边时放到场景上方，右边和场景对齐。
-   */
-  private panelPlacement(): PanelPlacement {
-    const v = this.view;
-    const frame = this.stage.frame;
-    const width = PANEL_WIDTH;
-    const x = (wx: number): number => wx * v.scale + v.ox;
-    const y = (wy: number): number => wy * v.scale + v.oy;
-    const stageLeft = x(frame.x0);
-    const stageRight = x(frame.x1);
-    if (stageLeft - 16 - width >= 8) {
-      const bottom = Math.max(8, v.height - y(frame.floor) + 8);
-      return { left: stageLeft - 16 - width, bottom, maxHeight: v.height - bottom - 8 };
-    }
-    // 场景上方：留出 Flork 站着时头顶的空间。
-    const bottom = Math.max(8, v.height - y(frame.headroom) + 8);
-    return { left: clamp(stageRight - width, 8, v.width - width - 8), bottom, maxHeight: Math.max(160, v.height - bottom - 8) };
+  /** 打开控制台。人多半会想翻面看看：另一面趁这会儿先搭好，按下去就转。`was` 见 {@link placePanel}。 */
+  private showPanel(was: PanelPlacement | null): void {
+    if (!this.panel) return;
+    this.placePanelAt(was);
+    this.panel.show();
+    for (const id of FORM_IDS) void this.raise(id).catch(() => this.sessions.delete(id));
+  }
+
+  private placePanelAt(was: PanelPlacement | null): void {
+    this.panelAt = placePanel(this.view, this.stage.frame, was);
+    this.panel?.place(this.panelAt);
   }
 
   private readout(): string {

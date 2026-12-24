@@ -4,8 +4,12 @@ import type { Routine } from "../behavior/routine";
 import type { Visit, VisitStyle } from "../cast/director";
 import type { IdleGroup, PanelHooks } from "../devtools/dev-panel";
 import type { ActorContext } from "../motion/action-library";
+import type { Script } from "../motion/actions";
 import type { StagePainter } from "../render/stage-painter";
 import type { Stage } from "../scene/stage";
+
+/** Flork 的两面：赌石摊的小老板、写代码的程序员（名单在 forms.ts）。 */
+export type FormId = "stall" | "office";
 
 /** 控制台里形态自己的那部分：营业页（只有摊位有：营业流程、换料分支、配方）、闲置页的小动作、隐藏入口叫什么。 */
 export type FormPanel = Pick<PanelHooks, "business" | "idle" | "entry">;
@@ -35,8 +39,8 @@ export interface Visiting<S extends Stage = Stage> {
  * 应用外壳只通过这里和形态打交道：A 形态是赌石摊（stall-form.ts），B 形态是程序员工位（office-form.ts）。
  */
 export interface Form<S extends Stage = Stage> {
-  /** 用于记住场景在屏幕上的位置等（localStorage 键的一部分）。 */
-  readonly id: string;
+  /** 也用于记住场景在屏幕上的位置等（localStorage 键的一部分）。 */
+  readonly id: FormId;
   readonly stage: S;
   readonly painter: StagePainter<S>;
   /** 这个形态的贴图（共用的气泡、特效之外）：键 → 文件地址。 */
@@ -47,6 +51,8 @@ export interface Form<S extends Stage = Stage> {
   antics(ctx: ActorContext<S>, host: AnticsHost): Antics;
   /** 别的 Flork 会来演的戏和节奏（导演按它安排来访，cast/director.ts）。 */
   visiting(ctx: ActorContext<S>): Visiting<S>;
+  /** 你翻到这一面来了，他闲着的话冲你打个招呼；`secret`：头一回被你翻过来撞见。 */
+  greeting(ctx: ActorContext<S>, secret: boolean): Script;
   panel(brain: Brain): FormPanel;
   /** 调试读数：工作进度（可以多行）。 */
   status(): string;

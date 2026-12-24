@@ -89,8 +89,8 @@ export class VisualSampler<S extends Stage = Stage> {
     prop: (prop) => this.prop(prop),
   };
 
-  /** `stage`：这个形态的画家（只用它的 `sign`）。 */
-  constructor(private readonly stage: Pick<StagePainter<S>, "sign">) {}
+  /** `stagePainter`：这个形态的画家（只用它的 `sign`）；翻到另一面时换掉。 */
+  constructor(public stagePainter: Pick<StagePainter<S>, "sign">) {}
 
   sample(frame: Frame<S>, view: View, ctx: SampleContext): void {
     const { host, stage, effects } = frame;
@@ -120,7 +120,7 @@ export class VisualSampler<S extends Stage = Stage> {
     this.body(host);
 
     // 场景：手在前景前后、道具与工件、光效、晃动……（场景画家登记）。
-    this.stage.sign(frame, this.sink);
+    this.stagePainter.sign(frame, this.sink);
 
     this.voice(host, "");
 

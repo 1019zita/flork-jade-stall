@@ -58,8 +58,6 @@ const FAR = 150;
 /** 光标离他的头这么近（世界单位）、又刚动过，就是你凑过来看了；嘘过一次以后，隔这么久（秒）再嘘。 */
 const NOSY = 78;
 const HUSH_GAP = 7;
-/** “嘘”的时候手腕在哪儿：食指正好竖在嘴前（身体局部）。 */
-const SHUSH: Vec2 = { x: 36.5, y: -51 };
 
 /** 搭着外套的那只手在身前哪儿（身体局部）。 */
 const COAT_ARM: Vec2 = { x: 43, y: -36 };
@@ -224,21 +222,13 @@ class NightShift {
   /** 冲你竖起一根手指：“嘘——”，看看他，没醒。 */
   private *hush(): Script {
     const { ctx } = this;
-    const { motor, speech, stage } = ctx;
+    const { motor, stage } = ctx;
     this.hushed = stage.time;
     motor.stopWalking();
     motor.kick("squash", -1.6);
     motor.lookAt(motor.geometry.head.center);
     lib.expr(ctx, "worried");
-    // 一根手指竖在嘴前面。
-    motor.override("pointR", 1);
-    motor.aimFingers("R", -1.5);
-    lib.holdLocal(ctx, "R", SHUSH, SPRING.gesture);
-    speech.say({ text: "shh…" }, 1.7);
-    yield 1.45;
-    motor.override("pointR", null);
-    motor.aimFingers("R", null);
-    motor.releaseHand("R");
+    yield* lib.shush(ctx);
     motor.lookAt(headOf(this.host)());
     lib.expr(ctx, "neutral");
     yield 0.35;

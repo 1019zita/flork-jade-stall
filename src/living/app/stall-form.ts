@@ -2,6 +2,7 @@ import { StallAntics } from "../behavior/stall-antics";
 import { StallRoutine, type Performable } from "../behavior/stall-routine";
 import { buyerVisit } from "../cast/stall-visits";
 import { RECIPES, RESULT_IDS, type ResultId } from "../jade/catalog";
+import { backToStall, hello, secret } from "../motion/greetings";
 import { StallPainter } from "../render/stall-painter";
 import { STALL_SPRITES } from "../scene/assets";
 import { LAYOUT, StallScene } from "../scene/stall-scene";
@@ -63,6 +64,7 @@ export function stallForm(seed: number, params: URLSearchParams): Form<StallScen
       menu: [{ title: "现在就来", actions: [["buyer", "买主来了"]] }],
       whyNot: "成品摆在托盘上、摊位旁边站得下人、眼下没有别的客人时才叫得来。",
     }),
+    greeting: (ctx, first) => (first ? secret(ctx) : ctx.rng.chance(0.6) ? backToStall(ctx) : hello(ctx)),
     panel: (brain) => ({
       business: {
         info: () => {
