@@ -6,11 +6,12 @@ import type { JadePiece } from "../jade/piece";
 import { CELL, sampleBranch, stillJadePainter, type BranchCell } from "./jade-gallery";
 
 /**
- * 控制台：营业、闲置、表情、设置分页。
+ * 控制台：营业、闲置、来客、表情、设置分页。
  *
  * - 营业（只有摊位有）：13 个结果分支可以单独挑出来看（样张：原石 → 打灯 → 擦窗 → 切开 → 每种成品），
  *   也可以让 Flork 当场换成这块料，按流程一步步做或快进做完。
  * - 闲置：和营业无关的小动作（由形态给出，见 {@link PanelHooks.idle}）。
+ * - 来客：多久来一次（可以勿扰），也可以现在就叫一场来看（{@link PanelHooks.visiting}）。
  * - 发布版默认不显示，入口是隐藏的（见 living-app 的连点入口：摊位前的小招牌、工位桌上的便利贴）。
  */
 
@@ -50,17 +51,29 @@ export interface IdleGroup {
   actions: ReadonlyArray<readonly [string, string]>;
 }
 
+/** 来客页：多久来一次、现在就叫哪一场。 */
+export interface VisitingHooks {
+  /** 节奏的几档：[id, 按钮上的字]。 */
+  paces: ReadonlyArray<readonly [string, string]>;
+  pace: { get(): string; set(id: string): void };
+  /** 现在就叫哪一场：动作名是戏的名字（交给 {@link PanelHooks.visit}）。 */
+  menu: readonly IdleGroup[];
+  /** 叫不来的时候说明为什么。 */
+  whyNot: string;
+}
+
 export interface PanelHooks {
   onExpression(id: ExpressionId): void;
   /** 直接叫它做某个动作（不认识的名字什么都不做，见 Routine.performer）。 */
   onAction(name: string): void;
   /** 现在就叫一位来访的人来演这一场（不等节奏）；场景眼下演不了就返回 false。 */
   visit(name: string): boolean;
+  visiting: VisitingHooks;
   autonomy: PanelToggle;
   speed: { get(): number; set(value: number): void };
   toggles: PanelToggle[];
   readout(): string;
-  /** 营业页；形态没有（工位还没有本职工作）就不显示这一页。 */
+  /** 营业页；形态没有营业流程（工位）就不显示这一页。 */
   business?: BusinessHooks;
   /** 闲置页的小动作，按组排。 */
   idle: readonly IdleGroup[];
@@ -116,10 +129,11 @@ const SPEEDS: ReadonlyArray<readonly [number, string]> = [
   [6, "快进 ×6"],
 ];
 
-type TabId = "business" | "idle" | "face" | "settings";
+type TabId = "business" | "idle" | "visits" | "face" | "settings";
 const TABS: ReadonlyArray<readonly [TabId, string]> = [
   ["business", "营业"],
   ["idle", "闲置"],
+  ["visits", "来客"],
   ["face", "表情"],
   ["settings", "设置"],
 ];
@@ -134,6 +148,7 @@ export class ControlPanel {
   private readonly pages = new Map<TabId, HTMLElement>();
   private readonly speedButtons: Array<{ button: HTMLButtonElement; value: number }> = [];
   private readonly toggleButtons: Array<{ button: HTMLButtonElement; toggle: PanelToggle }> = [];
+  private readonly paceButtons: Array<{ button: HTMLButtonElement; id: string }> = [];
   /** 营业页（形态有营业流程时才有）。 */
   private readonly business: BusinessPage | null;
 
@@ -206,6 +221,36 @@ export class ControlPanel {
     }
     if (!this.business) idle.appendChild(speeds);
     idle.appendChild(el("div", "hint", "做完这一下，如果“自己忙”开着，它会接着自己安排。"));
+
+    // ---------------- 来客 ----------------
+    const visits = this.page("visits");
+    const { visiting } = hooks;
+    visits.appendChild(heading("多久来一次"));
+    const paces = el("div", "chips");
+    for (const [id, label] of visiting.paces) {
+      const b = button(label, () => {
+        visiting.pace.set(id);
+        this.refresh(true);
+      });
+      b.className = "chip";
+      this.paceButtons.push({ button: b, id });
+      paces.appendChild(b);
+    }
+    visits.appendChild(paces);
+    const whyNot = el("div", "hint");
+    for (const group of visiting.menu) {
+      visits.appendChild(heading(group.title));
+      const row = el("div", "chips");
+      for (const [name, label] of group.actions) {
+        const b = button(label, () => {
+          whyNot.textContent = hooks.visit(name) ? "" : visiting.whyNot;
+        });
+        b.className = "chip";
+        row.appendChild(b);
+      }
+      visits.appendChild(row);
+    }
+    visits.append(whyNot, el("div", "hint", "来的人也能戳、能拎起来甩、能扔出去。"));
 
     // ---------------- 表情 ----------------
     const face = this.page("face");
@@ -293,6 +338,10 @@ export class ControlPanel {
       for (const { button: b, toggle } of this.toggleButtons) b.classList.toggle("on", toggle.get());
     }
     if (this.tab === "business") this.business?.refresh(force);
+    if (this.tab === "visits") {
+      const pace = this.hooks.visiting.pace.get();
+      for (const { button: b, id } of this.paceButtons) b.classList.toggle("on", id === pace);
+    }
   }
 
   private page(id: TabId): HTMLElement {

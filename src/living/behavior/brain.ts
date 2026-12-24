@@ -239,14 +239,7 @@ export class Brain {
   private updateHeld(dt: number): void {
     const { motor } = this.ctx;
     if (this.antics.held(dt)) return;
-    const held = motor.heldSeconds;
-    if (held < 0.55) {
-      motor.setExpression("shocked");
-    } else if (motor.pivotSpeed > 420) {
-      motor.setExpression("dizzy");
-    } else {
-      motor.setExpression("worried");
-    }
+    motor.setExpression(lib.heldFace(motor));
   }
 
   // ------------------------------------------------------------------
@@ -303,6 +296,11 @@ export class Brain {
       return false;
     }
     return this.play(name, script, PRIORITY.cue);
+  }
+
+  /** 来访的戏演不下去了（来人被拎走了、走开了）：他正演着的那一段（`name`）也停下来，接着忙自己的。 */
+  stop(name: string): void {
+    if (this.runner.name === name) this.runner.cancel();
   }
 
   /** 开发面板：直接执行某个动作（最高优先级）。动作表由本职工作提供；不认识的名字什么都不做。 */

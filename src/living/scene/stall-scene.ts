@@ -461,6 +461,14 @@ export class StallScene implements Stage {
       get maxX() {
         return scene.bounds().right + OFFSTAGE;
       },
+      // 被拎起来扔出去：在屏幕里弹，和主角一样。
+      get edges() {
+        const s = scene.screen;
+        return s ? { left: s.left, right: s.right, top: s.top } : undefined;
+      },
+      get maxThrow() {
+        return scene.screen ? 980 : undefined;
+      },
     };
   }
 

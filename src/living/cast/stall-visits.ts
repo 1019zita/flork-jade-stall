@@ -6,6 +6,7 @@ import { onTray, productOnTray, serveBuyer, type StallContext } from "../motion/
 import type { CharacterMotor } from "../motion/motor";
 import { dealSpots, type Deal, type StallScene, type WorkState } from "../scene/stall-scene";
 import type { Director, Visit } from "./director";
+import { keepSpot } from "./duet";
 
 /** 成品摆出来以后，有多大机会来一位买主；来的话，摆出来多久之后到（秒）。 */
 const BUYER_CHANCE = 0.8;
@@ -93,7 +94,7 @@ function* buyer(ctx: StallContext, deal: Deal, director: Director<StallScene>): 
   /** 老板有空就请他来招呼（他被打断了，回来接着招呼）。 */
   const callHost = (): void => {
     const cue = director.cue;
-    if (!deal.serving && cue.autonomy && cue.available) cue.cue("serve", serveBuyer(host, deal));
+    if (!deal.serving && cue.available) cue.cue("serve", serveBuyer(host, deal));
   };
   try {
     // 1) 从屏幕边上走过来：远就小跑；快到了老板看见，过来招呼。
@@ -173,17 +174,6 @@ function* buyer(ctx: StallContext, deal: Deal, director: Director<StallScene>): 
     if (scene.work.deal === deal) scene.work.deal = null;
     settle(ctx);
   }
-}
-
-/** 站在自己的位置上：被拖开了（场景被拖走）就走回来，站定了就朝着摊子。返回是否站在位置上。 */
-function keepSpot(motor: CharacterMotor, x: number, toStall: 1 | -1): boolean {
-  if (motor.walkGoal !== null) return false;
-  if (Math.abs(motor.root.x - x) > 3) {
-    motor.walkTo(x);
-    return false;
-  }
-  motor.face(toStall);
-  return true;
 }
 
 /**

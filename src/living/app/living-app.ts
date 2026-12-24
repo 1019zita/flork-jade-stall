@@ -21,7 +21,7 @@ import { BrowserWindowShell } from "../../shell/window/browser-window-shell";
 import { PassthroughController } from "../../shell/window/passthrough-controller";
 import { TauriWindowShell } from "../../shell/window/tauri-window-shell";
 import type { WindowShell } from "../../shell/window/window-shell";
-import type { Form } from "./form";
+import type { Form, Visiting } from "./form";
 import { FramePacer, pacingEpsilon } from "./frame-pacer";
 import { officeForm } from "./office-form";
 import { stallForm } from "./stall-form";
@@ -36,6 +36,8 @@ const BASE_SCALE = 2.6;
 const STAGE_MARGIN = 12;
 /** 场景在屏幕上的位置（0 最左 → 1 最右），按形态分别跨会话记住（摊位：florkpet.living.stall）。 */
 const stageKey = (form: Form): string => `florkpet.living.${form.id}`;
+/** 来访的节奏选了哪一档，按形态分别跨会话记住。 */
+const paceKey = (form: Form): string => `${stageKey(form)}.visits`;
 /** 控制台宽度（CSS 像素，和 living.css 一致）。 */
 const PANEL_WIDTH = 360;
 /** 每隔多久核对一次窗口是否还铺满工作区（分辨率、缩放、任务栏变化）。 */
@@ -47,9 +49,14 @@ const MAX_CATCH_UP = 0.15;
 
 const sameRect = (a: PixelRect, b: PixelRect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
+/** 鼠标按在谁身上：主角、场景（见 {@link StageHit}），或者一位来人。 */
+type PointerTarget = StageHit | "visitor";
+
 interface PointerState {
   id: number;
-  target: StageHit;
+  target: PointerTarget;
+  /** 按在来人身上时是哪一位。 */
+  visitor: Actor | null;
   startClient: Vec2;
   startWorld: Vec2;
   dragging: boolean;
@@ -68,7 +75,7 @@ interface PointerState {
  * 全屏透明（docs/HOW-IT-WORKS.md §3）：窗口铺满显示器工作区，场景（摊位）立在屏幕底边（任务栏上沿）上，可以按住桌子左右拖；
  * 角色可以被拎到屏幕任何地方甩、扔，落到屏幕地面上再自己走回去。画布只铺在有内容的地方。
  *
- * 外壳和形态无关：场景、画法、本职工作、来访的戏都来自 {@link Form}（现在只有 A 形态赌石摊）。
+ * 外壳和形态无关：场景、画法、本职工作、来访的戏都来自 {@link Form}（A 形态赌石摊、B 形态程序员工位）。
  * 每一步：主角的大脑 → 导演（来访的人的戏）→ 各人的身体 → 场景 → 特效。
  */
 export class LivingApp {
@@ -91,6 +98,9 @@ export class LivingApp {
   private brain!: Brain;
   /** 安排别的 Flork 来访（形态给的戏）。 */
   private director!: Director;
+  private visiting!: Visiting;
+  /** 来访的节奏现在是哪一档（VisitPace.id）。 */
+  private visitPace = "";
   private compositor!: Compositor;
   private shell!: WindowShell;
   private passthrough: PassthroughController | null = null;
@@ -133,7 +143,8 @@ export class LivingApp {
     this.zoom = Number(params.get("zoom") ?? "1") || 1;
     this.debug = params.has("debug");
 
-    const seed = Number(params.get("seed") ?? "20261213") || 20261213;
+    // 每次打开都是新的一天：进什么石头、先来哪位客人都不一样。`?seed=数字` 固定下来，能一模一样地重来一遍。
+    const seed = Number(params.get("seed")) || Math.floor(Math.random() * 0x7fffffff) + 1;
     const rng = new Rng(seed);
     // 形态：默认是赌石摊；`?form=office` 是程序员工位（B 形态，还在搭）。
     this.form = params.get("form") === "office" ? officeForm(seed) : stallForm(seed, params);
@@ -166,8 +177,13 @@ export class LivingApp {
     this.brain = new Brain(ctx, this.form.routine(ctx), (host) => this.form.antics(ctx, host));
     this.brain.autonomy = !params.has("still");
     // 导演用自己的随机数（种子由主种子派生）：没有来访时主角的表演和以前一模一样。`?novisits` 关掉来访。
-    this.director = new Director(ctx, this.brain, this.form.visits(), Math.imul(seed, 0x9e3779b1) ^ 0x5bd1e995);
-    this.director.enabled = !params.has("novisits");
+    this.visiting = this.form.visiting(ctx);
+    const { visits, paces, usualPace, style } = this.visiting;
+    const saved = localStorage.getItem(paceKey(this.form));
+    this.visitPace = params.has("novisits") ? "off" : paces.some((p) => p.id === saved) ? saved! : usualPace;
+    const timing = paces.find((p) => p.id === this.visitPace)?.timing;
+    this.director = new Director(ctx, this.brain, visits, Math.imul(seed, 0x9e3779b1) ^ 0x5bd1e995, { ...style, ...timing });
+    this.director.enabled = timing != null;
     this.brain.onForceRelease = () => this.forceReleasePointer();
     this.motor.events.landed = (impact, at) => {
       this.effects.puff({ x: at.x, y: stage.floorAt(at.x) }, Math.min(1.5, impact / 600));
@@ -201,6 +217,12 @@ export class LivingApp {
         },
         onAction: (name) => this.brain.perform(name),
         visit: (name) => this.director.stageVisit(name),
+        visiting: {
+          paces: paces.map((p) => [p.id, p.label] as const),
+          pace: { get: () => this.visitPace, set: (id) => this.setVisitPace(id) },
+          menu: this.visiting.menu,
+          whyNot: this.visiting.whyNot,
+        },
         autonomy: { label: "自己忙", get: () => this.brain.autonomy, set: (v) => (this.brain.autonomy = v) },
         speed: { get: () => this.slowmo, set: (v) => (this.slowmo = v) },
         toggles: [
@@ -214,7 +236,6 @@ export class LivingApp {
             get: () => this.compositor.painter.style.boil > 0,
             set: (v) => (this.compositor.painter.style.boil = v ? 0.16 : 0),
           },
-          { label: "来客", get: () => this.director.enabled, set: (v) => (this.director.enabled = v) },
           { label: "调试叠加", get: () => this.debug, set: (v) => (this.debug = v) },
           { label: "省电节拍", get: () => this.pacingEnabled, set: (v) => (this.pacingEnabled = v) },
         ],
@@ -356,7 +377,10 @@ export class LivingApp {
       v.width * v.dpr,
       v.height * v.dpr,
       dt,
-      this.motor.mode === "ground" && this.effects.pebbles.length === 0 && this.effects.litter.length === 0 && !this.stage.isShaking,
+      [frame.host, ...frame.visitors].every((actor) => actor.motor.mode === "ground") &&
+        this.effects.pebbles.length === 0 &&
+        this.effects.litter.length === 0 &&
+        !this.stage.isShaking,
     );
   }
 
@@ -554,7 +578,7 @@ export class LivingApp {
 
   /** 角色自身的轮廓（前后顺序由场景决定，见 Stage.pick）。 */
   private readonly actorHit: ActorHit = {
-    body: (p, pad) => this.hitFlork(p, pad),
+    body: (p, pad) => this.hitFlork(this.motor, p, pad),
     arm: (side, p, pad) => {
       const geo = this.motor.geometry;
       return distanceToPolyline(p, geo.arms[side].points) < geo.lineWidth * 0.5 + pad + 2;
@@ -562,8 +586,9 @@ export class LivingApp {
     holds: (prop) => prop.heldBy(this.motor),
   };
 
-  private hitFlork(p: Vec2, pad: number): boolean {
-    const geo = this.motor.geometry;
+  /** 点中了这个角色：身体、四肢、手里的东西。 */
+  private hitFlork(motor: CharacterMotor, p: Vec2, pad: number): boolean {
+    const geo = motor.geometry;
     if (pointInPolygon(p, geo.contour)) return true;
     if (pad > 0 && distanceToPolyline(p, geo.contour, true) < pad) return true;
     const limbPad = geo.lineWidth * 0.5 + pad + 2;
@@ -572,7 +597,7 @@ export class LivingApp {
       if (distanceToPolyline(p, geo.legs[side].points) < limbPad) return true;
     }
     for (const prop of this.stage.allProps()) {
-      if (!prop.heldBy(this.motor)) continue;
+      if (!prop.heldBy(motor)) continue;
       if (prop instanceof JadePiece) {
         if (prop.hit(p, pad)) return true;
         continue;
@@ -584,9 +609,18 @@ export class LivingApp {
     return false;
   }
 
-  /** 按深度从前往后判定点中了什么。 */
-  private pick(p: Vec2, pad: number): StageHit {
-    return this.stage.pick(p, pad, this.actorHit);
+  /**
+   * 按深度从前往后判定点中了什么：来人站在最前面（后来的压着先来的），然后是场景和主角。
+   * 彩蛋恢复时主角压在一切之上，先看他。
+   */
+  private pick(p: Vec2, pad: number): { target: PointerTarget; visitor: Actor | null } {
+    if (!(this.stage.spinRecovery && this.actorHit.body(p, pad))) {
+      const { visitors } = this.director;
+      for (let i = visitors.length - 1; i >= 0; i -= 1) {
+        if (this.hitFlork(visitors[i].motor, p, pad)) return { target: "visitor", visitor: visitors[i] };
+      }
+    }
+    return { target: this.stage.pick(p, pad, this.actorHit), visitor: null };
   }
 
   private isInteractive(clientX: number, clientY: number, padPx: number): boolean {
@@ -595,7 +629,7 @@ export class LivingApp {
       return true;
     }
     if (!this.motor) return false;
-    return this.pick(this.toWorld(clientX, clientY), padPx / this.view.scale) !== "none";
+    return this.pick(this.toWorld(clientX, clientY), padPx / this.view.scale).target !== "none";
   }
 
   // ------------------------------------------------------------------
@@ -621,19 +655,20 @@ export class LivingApp {
 
   /**
    * 指针事件挂在铺满窗口的宿主元素上（画布只盖住内容，拖到远处时指针可能不在画布上）。
-   * 按住角色：拎起来甩、松手扔出去；按住场景（摊位的桌子/招牌/凳子/桌上的东西）：左右拖动整个场景。
+   * 按住角色（主角、来人都行）：拎起来甩、松手扔出去；按住场景（摊位的桌子/招牌/凳子/桌上的东西）：左右拖动整个场景。
    */
   private bindPointer(): void {
     const host = this.host;
     host.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
       const world = this.toWorld(event.clientX, event.clientY);
-      const target = this.pick(world, 0);
+      const { target, visitor } = this.pick(world, 0);
       if (target === "none") return;
       host.setPointerCapture(event.pointerId);
       this.pointer = {
         id: event.pointerId,
         target,
+        visitor,
         startClient: { x: event.clientX, y: event.clientY },
         startWorld: world,
         dragging: false,
@@ -655,6 +690,7 @@ export class LivingApp {
         if (moved < CLICK_SLOP_PX) return;
         pointer.dragging = true;
         if (pointer.target === "actor") this.brain.grabbed(pointer.startWorld);
+        else if (pointer.visitor) this.director.grabbed(pointer.visitor, pointer.startWorld);
       }
       if (pointer.target === "stage") {
         this.moveStage(pointer, event.clientX, event.timeStamp);
@@ -663,7 +699,7 @@ export class LivingApp {
       // 指针捕获后坐标可以越出窗口；抓点限制在屏幕内，角色不会被拖出视野。
       const world = this.toWorld(event.clientX, event.clientY);
       const s = this.stage.screen;
-      this.motor.dragTo({
+      (pointer.visitor?.motor ?? this.motor).dragTo({
         x: s ? clamp(world.x, s.left + 2, s.right - 2) : world.x,
         y: s ? clamp(world.y, s.top + 2, s.floor + 1) : world.y,
       });
@@ -683,8 +719,15 @@ export class LivingApp {
         }
         return;
       }
+      const { visitor } = pointer;
+      const at = this.toWorld(event.clientX, event.clientY);
+      if (visitor) {
+        if (pointer.dragging) this.director.released(visitor);
+        else if (!cancelled) this.director.poke(visitor, at);
+        return;
+      }
       if (pointer.dragging) this.brain.released();
-      else if (!cancelled) this.brain.poke(this.toWorld(event.clientX, event.clientY));
+      else if (!cancelled) this.brain.poke(at);
     };
     host.addEventListener("pointerup", (event) => finish(event, false));
     host.addEventListener("pointercancel", (event) => finish(event, true));
@@ -709,6 +752,16 @@ export class LivingApp {
   // ------------------------------------------------------------------
   // 控制台
   // ------------------------------------------------------------------
+
+  /** 换一档来访的节奏（记住，下次打开还是这一档）。勿扰：不再安排新的，正在演的照常演完。 */
+  private setVisitPace(id: string): void {
+    const pace = this.visiting.paces.find((p) => p.id === id);
+    if (!pace) return;
+    this.visitPace = id;
+    localStorage.setItem(paceKey(this.form), id);
+    this.director.enabled = pace.timing !== null;
+    if (pace.timing) this.director.repace(pace.timing);
+  }
 
   private togglePanel(): void {
     this.panel?.toggle(this.panelPlacement());

@@ -190,6 +190,17 @@ describe("visitors: the buyer scene at the stall", () => {
     expect(handed, "the product was handed over").toBe(true);
   }, 30_000);
 
+  it("called by name, the buyer is served even while the host's own business is switched off", () => {
+    const w = makeWorld(5);
+    const product = showProduct(w);
+    w.step(0.5);
+    // 控制台关掉“自己忙”再点“买主来了”：点名叫来的照演，不让买主干等。
+    w.brain.autonomy = false;
+    expect(w.director.stageVisit("buyer")).toBe(true);
+    expect(stepUntil(w, () => !w.director.busy, 120)).toBeLessThan(80);
+    expect(product.gone, "sold").toBe(true);
+  }, 30_000);
+
   it("with no room on either side (the old stall window) nobody comes", () => {
     const w = makeWorld(5);
     w.scene.screen = null;

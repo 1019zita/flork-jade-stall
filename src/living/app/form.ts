@@ -1,14 +1,34 @@
 import type { Antics, AnticsHost } from "../behavior/antics";
 import type { Brain } from "../behavior/brain";
 import type { Routine } from "../behavior/routine";
-import type { Visit } from "../cast/director";
-import type { PanelHooks } from "../devtools/dev-panel";
+import type { Visit, VisitStyle } from "../cast/director";
+import type { IdleGroup, PanelHooks } from "../devtools/dev-panel";
 import type { ActorContext } from "../motion/action-library";
 import type { StagePainter } from "../render/stage-painter";
 import type { Stage } from "../scene/stage";
 
-/** 控制台里形态自己的那部分：营业页（摊位：营业流程、换料分支、配方；工位还没有）、闲置页的小动作、隐藏入口叫什么。 */
+/** 控制台里形态自己的那部分：营业页（只有摊位有：营业流程、换料分支、配方）、闲置页的小动作、隐藏入口叫什么。 */
 export type FormPanel = Pick<PanelHooks, "business" | "idle" | "entry">;
+
+/** 来访节奏的一档（控制台来客页的一个按钮）。 */
+export interface VisitPace {
+  readonly id: string;
+  readonly label: string;
+  /** null：勿扰，不安排来访（正在演的照常演完）。 */
+  readonly timing: Pick<VisitStyle, "first" | "between"> | null;
+}
+
+/** 一个形态的来访：有哪几场戏、多久来一次、来的人被折腾时什么样。 */
+export interface Visiting<S extends Stage = Stage> {
+  readonly visits: readonly Visit<S>[];
+  /** 节奏有哪几档，缺省是哪一档。 */
+  readonly paces: readonly VisitPace[];
+  readonly usualPace: string;
+  readonly style: Pick<VisitStyle, "protest" | "shed">;
+  /** 控制台来客页：直接叫哪一场（[戏的名字, 按钮上的字]，分组排）；叫不来的时候说明为什么。 */
+  readonly menu: readonly IdleGroup[];
+  readonly whyNot: string;
+}
 
 /**
  * 一个形态 = 场景 + 画法 + 本职工作 + 甩法 + 来访的戏（+ 控制台里它自己的部分）。
@@ -25,8 +45,8 @@ export interface Form<S extends Stage = Stage> {
   routine(ctx: ActorContext<S>): Routine;
   /** 被拎起来甩的花样：甩出什么、甩久了的彩蛋（大脑搭好自己以后，把借给花样的东西 `host` 传进来）。 */
   antics(ctx: ActorContext<S>, host: AnticsHost): Antics;
-  /** 别的 Flork 会来演的戏（导演按它们安排来访，cast/director.ts）。 */
-  visits(): readonly Visit<S>[];
+  /** 别的 Flork 会来演的戏和节奏（导演按它安排来访，cast/director.ts）。 */
+  visiting(ctx: ActorContext<S>): Visiting<S>;
   panel(brain: Brain): FormPanel;
   /** 调试读数：工作进度（可以多行）。 */
   status(): string;

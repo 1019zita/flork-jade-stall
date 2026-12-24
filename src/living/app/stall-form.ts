@@ -52,7 +52,17 @@ export function stallForm(seed: number, params: URLSearchParams): Form<StallScen
     sprites: STALL_SPRITES,
     routine: (ctx) => new StallRoutine(ctx),
     antics: (ctx, host) => new StallAntics(ctx, host),
-    visits: () => [buyerVisit(stage)],
+    visiting: (ctx) => ({
+      visits: [buyerVisit(stage)],
+      paces: [
+        { id: "off", label: "勿扰", timing: null },
+        { id: "usual", label: "平常", timing: { first: 15, between: [20, 45] } },
+      ],
+      usualPace: "usual",
+      style: { protest: "hey!", shed: (dt, motor) => void ctx.effects.emitSwingPebbles(dt, motor, stage.boulderSource()?.skin) },
+      menu: [{ title: "现在就来", actions: [["buyer", "买主来了"]] }],
+      whyNot: "成品摆在托盘上、摊位旁边站得下人、眼下没有别的客人时才叫得来。",
+    }),
     panel: (brain) => ({
       business: {
         info: () => {

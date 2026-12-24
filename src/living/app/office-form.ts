@@ -3,7 +3,8 @@ import { OfficeRoutine, type OfficePerformable } from "../behavior/office-routin
 import { OFFICE_SPRITES } from "../render/office-art";
 import { OfficePainter } from "../render/office-painter";
 import { OfficeScene } from "../scene/office-scene";
-import type { Form } from "./form";
+import { OFFICE_SUPPLIES } from "../scene/office-supplies";
+import type { Form, VisitPace } from "./form";
 
 /** 控制台闲置页：工位上能直接叫它做的事。 */
 const OFFICE_IDLE: ReadonlyArray<{ title: string; actions: ReadonlyArray<readonly [OfficePerformable, string]> }> = [
@@ -40,6 +41,14 @@ const OFFICE_IDLE: ReadonlyArray<{ title: string; actions: ReadonlyArray<readonl
   },
 ];
 
+/** 同事多久来串一次门（秒）：开张多久以后来第一位、一场演完隔多久来下一场。 */
+const OFFICE_PACES: readonly VisitPace[] = [
+  { id: "off", label: "勿扰", timing: null },
+  { id: "rare", label: "偶尔", timing: { first: 90, between: [360, 600] } },
+  { id: "usual", label: "平常", timing: { first: 50, between: [120, 300] } },
+  { id: "busy", label: "热闹", timing: { first: 20, between: [40, 90] } },
+];
+
 /** 调试读数：工单、屏幕、他的状态、桌上的东西。 */
 function status(stage: OfficeScene): string {
   const { work, mug, glasses } = stage;
@@ -58,7 +67,7 @@ function status(stage: OfficeScene): string {
  * B 形态：程序员工位（网址带 `?form=office`）。他坐在转椅上写代码：撞上 bug 就改，难找的戴上眼镜凑近了看；
  * 困了靠着喝口咖啡或茶，喝完走出画面去续；太困又没人理就趴在桌上睡；写完交工单（behavior/office-routine.ts）。
  * 甩他掉文具，甩满 5 秒他自己攥住光标、一脸社畜地跳下来回正（behavior/office-antics.ts）。
- * 来访的同事以后再加。控制台的隐藏入口是桌上的便利贴。
+ * 控制台的隐藏入口是桌上的便利贴。
  */
 export function officeForm(seed = 1): Form<OfficeScene> {
   const stage = new OfficeScene(seed ^ 0x51f15e);
@@ -69,7 +78,14 @@ export function officeForm(seed = 1): Form<OfficeScene> {
     sprites: OFFICE_SPRITES,
     routine: (ctx) => new OfficeRoutine(ctx),
     antics: (ctx, host) => new OfficeAntics(ctx, host),
-    visits: () => [],
+    visiting: (ctx) => ({
+      visits: [],
+      paces: OFFICE_PACES,
+      usualPace: "usual",
+      style: { protest: "let go!", shed: (dt, motor) => void ctx.effects.emitSwingLitter(dt, motor, OFFICE_SUPPLIES) },
+      menu: [],
+      whyNot: "",
+    }),
     panel: () => ({ idle: OFFICE_IDLE, entry: "桌上的便利贴" }),
     status: () => status(stage),
     phase: () => `${stage.work.mood} ${stage.work.written.toFixed(1)}/${stage.work.ticket.lines} bug ${stage.work.solved}/${stage.work.ticket.bugs.length}`,
