@@ -11,7 +11,8 @@
 | `typing_words.png` | 敲键盘时蹦出来的拟声词和代码符号（图集） | fx |
 | `office_bubbles.png` | 工位的对话气泡（图集） | talk |
 | `supply_*.png`、`cursor_arrow.png` | 甩他时掉出来的文具（签字笔、圆珠笔、铅笔、三色便利贴、两种废纸团、订书机、曲别针、长尾夹），彩蛋里他攥住的那支光标 | supplies（一张图画十二样，再切开） |
-| `wear_*.png` | 来串门的同事身上戴的（红领带、藏青领带、耳机、工牌、小胡子、头顶三根头发、蝴蝶结） | wear（一张图画七样，再切开） |
+| `wear_*.png` | 来串门的同事身上戴的（红领带、藏青领带、耳机、小胡子、头顶三根头发、蝴蝶结） | wear（一张图画七样，再切开；其中的工牌后来重画了） |
+| `wear_badge.png`、`wear_lanyard.png` | 实习生的工牌：牌子，和套在脖子上的带子 | strap（一张图画两样，再切开） |
 | `guest_*.png` | 同事带来的东西（笔记本、一摞文件、纸飞机、礼炮、公文包） | carry（一张图画五样，再切开） |
 | `mug_star.png` | 同事自己的杯子（和咖啡杯是一对） | guest |
 | `visitor_bubbles.png` | 来访时说的十二句（图集） | talk2 |
@@ -289,6 +290,29 @@ row 3: "so full~" - an empty rice bowl with chopsticks laid across it; "carry on
 Composition/framing: all balloons about the same size, the tail at the bottom left of every balloon, wide transparent gaps between balloons, nothing cropped, no overlap; no printed grid, numbers, labels or captions outside the balloons.
 Lettering: every word spelled exactly as given, large, bold and easy to read at a very small size, centered in the upper half of its balloon.
 Avoid: misspelled words, extra words, extra balloons, drop shadows, 3D effects, thin letters.
+```
+
+### strap
+
+工牌原来是一整张贴图：两股带子并成一个 V，底下挂着牌子，人怎么动都是那个 V，像一块卡在身上的硬板。重画成两样：一条平放的直带子，和带着夹子的牌子。
+
+- **结构参考**里带子是一根平直的长条；原来那张也给它看，颜色和牌子上的图案照旧。
+- **切图**：带子去掉两头的收口，只留中间一截，压成 3.9 个世界单位高（连同上下两道边线）；牌子按参考图里的大小和夹子的位置对上。
+- **在游戏里**：代码把带子切成一截一截，贴着身体弯到脖子后面去（`src/living/scene/wear.ts` 的 `Strap`、`src/living/render/wear-painter.ts`），牌子挂在两股合到一起的地方。
+
+```text
+Asset type: transparent PNG sprite sheet of two parts of a lanyard for a small hand-drawn desktop-pet game; the game bends the ribbon round a cartoon character's neck and hangs the card from it
+Input images:
+- Image 1: STRUCTURE reference sheet: flat vector placeholder sketches of the two objects with the exact shapes, proportions, orientation, sizes and positions to keep.
+- Image 2: the old drawing of this lanyard from the same game: keep its colors, its card design and its hand-drawn look, but follow the shapes of Image 1.
+- Images 3 and 4: STYLE references only. Do not copy their objects.
+Primary request: redraw both objects of Image 1 in the style of Images 2-4, keeping each object's position, size and orientation on the sheet exactly.
+Subjects, as laid out in Image 1:
+1. top: a long, perfectly straight, flat horizontal strip of blue woven lanyard ribbon, the same height from end to end, with a black crayon outline on all four sides; inside only soft blue watercolor with a few slightly darker patches spread evenly along the whole length and three or four pairs of very short white highlight dashes spread along it. No folds, no curves, no buckle, no stitches, no pattern.
+2. below, in the middle: an ID card hanging straight down: at the very top a short blue ribbon tab, below it a small grey metal clip biting the top edge of the card, then a white card in portrait format with a blue band along its top and a tiny portrait of a pale round face with two dot eyes and nothing else.
+Viewpoint: flat, straight-on, no perspective.
+Composition/framing: the two objects do not touch; every object fully visible; no printed grid, numbers, labels or captions.
+Avoid: text, letters, logos, a person, a neck, extra ribbons, extra objects, drop shadows, perspective distortion, bending the strip, tapering the strip.
 ```
 
 ### stool、table

@@ -181,10 +181,12 @@ export class VisualSampler<S extends Stage = Stage> {
     this.keyParts.push(`${geo.contour.length}/${geo.eyes.length}/${geo.lids.length}`);
     // 穿戴：固定的跟着头走（头已经登记了），这里记戴着什么、荡着的那截荡到哪儿了（量它的下端）。
     for (const item of actor.outfit?.items ?? []) {
-      const { sprite, h, origin, hang } = item.spec;
+      const { sprite, h, origin, hang, strap } = item.spec;
       this.keyParts.push(sprite);
       if (!hang) continue;
       const { o, y } = item.frame(geo.head);
+      // 带子两股合到一起的地方滑到哪儿，两股就是什么样子。
+      if (strap) this.point(o);
       this.point({ x: o.x + y.x * (h - origin.y), y: o.y + y.y * (h - origin.y) });
     }
 

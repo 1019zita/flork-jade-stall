@@ -207,7 +207,7 @@ export class Compositor<S extends Stage = Stage> {
     const inFront = (side: Side) => geo.arms[side].front || (side === "R" && spin?.phase === "wipe");
     for (const side of SIDES) if (!skip(side) && !inFront(side)) arm(side);
     this.painter.body(ctx, geo, time);
-    if (actor.outfit) paintOutfit(ctx, actor.outfit, geo.head, this.sprites);
+    if (actor.outfit) paintOutfit(ctx, actor.outfit, geo.head, this.sprites, this.painter.style.ink);
     worn?.();
     if (spin?.phase === "wipe") paintLipDrop(ctx, geo.head, spin.age);
     for (const side of SIDES) if (!skip(side) && inFront(side)) arm(side);

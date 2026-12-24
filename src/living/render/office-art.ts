@@ -27,6 +27,7 @@ import tieRedUrl from "../../../assets/office/wear_tie_red.png";
 import tieNavyUrl from "../../../assets/office/wear_tie_navy.png";
 import headphonesUrl from "../../../assets/office/wear_headphones.png";
 import badgeUrl from "../../../assets/office/wear_badge.png";
+import lanyardUrl from "../../../assets/office/wear_lanyard.png";
 import moustacheUrl from "../../../assets/office/wear_moustache.png";
 import comboverUrl from "../../../assets/office/wear_combover.png";
 import bowUrl from "../../../assets/office/wear_bow.png";
@@ -117,6 +118,7 @@ export const OFFICE_SPRITES: Readonly<Record<string, string>> = {
   wearTieNavy: tieNavyUrl,
   wearHeadphones: headphonesUrl,
   wearBadge: badgeUrl,
+  wearLanyard: lanyardUrl,
   wearMoustache: moustacheUrl,
   wearCombover: comboverUrl,
   wearBow: bowUrl,

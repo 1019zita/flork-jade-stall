@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { COLLEAGUES, type Colleague } from "../../src/living/cast/colleagues";
-import { distance, distanceToPolyline, pointInPolygon, type Vec2 } from "../../src/living/core/math";
+import { distance, distanceToPolyline, mix, pointInPolygon, type Vec2 } from "../../src/living/core/math";
 import * as lib from "../../src/living/motion/action-library";
 import type { Script } from "../../src/living/motion/actions";
 import type { OfficeContext } from "../../src/living/motion/office-actions";
-import { onHead } from "../../src/living/rig/solve";
+import { offHead, onHead } from "../../src/living/rig/solve";
 import { Files, Laptop, PaperPlane } from "../../src/living/scene/guest-props";
 import { WEAR } from "../../src/living/scene/wear";
 import { DT, makeWorld } from "./support/office-world";
@@ -26,7 +26,7 @@ function guestAt(w: World, who: Colleague, x: number, facing: 1 | -1, script: (c
   return ctx;
 }
 
-/** 领带、工牌现在偏离竖直多少（弧度）。 */
+/** 挂着的那件（领带）现在偏离竖直多少（弧度）。 */
 const sway = (ctx: OfficeContext, i: number): number => {
   const { y } = ctx.actor.outfit!.items[i].frame(ctx.motor.geometry.head);
   return Math.atan2(y.x, y.y);
@@ -41,7 +41,8 @@ describe("office guests: what they wear", () => {
       const { head } = motor.geometry;
       for (const item of ctx.actor.outfit!.items) {
         const { o } = item.frame(head);
-        expect(distance(o, onHead(head, item.spec.at))).toBeLessThan(1e-6);
+        // 套在脖子上的工牌，合到一起的那一点会滑（见下面那条）；别的都钉在头上。
+        if (!item.spec.strap) expect(distance(o, onHead(head, item.spec.at))).toBeLessThan(1e-6);
         const box = item.box(head);
         expect(Number.isFinite(box.x0 + box.x1 + box.y0 + box.y1)).toBe(true);
       }
@@ -83,31 +84,75 @@ describe("office guests: what they wear", () => {
     }
   });
 
-  it("the tie hangs straight at rest, flies about when he is swung, and settles again; the badge only tips a little", () => {
+  it("the lanyard is a loop round his neck: both ends tuck in at the outline, the middle slides but never off him, and it keeps clear of an open mouth", () => {
+    const w = makeWorld(3, { screen: true });
+    const ctx = guestAt(w, COLLEAGUES.intern, 400, 1);
+    const { motor } = ctx;
+    const item = ctx.actor.outfit!.items[0];
+    const rest = item.spec.at;
+    let low = 0;
+    let slid = 0;
+    const check = (): void => {
+      const { head, contour } = motor.geometry;
+      const clip = offHead(head, item.frame(head).o);
+      slid = Math.max(slid, Math.abs(clip.x - rest.x));
+      low = Math.max(low, clip.y - rest.y);
+      for (const strand of item.strands(head)) {
+        const middle = strand.map(([a, b]) => mix(a, b, 0.5));
+        // 从轮廓线后面绕出来；绕到胸前的每一截都在身上：不飘在外面，也不横在张开的嘴里（嘴是轮廓上的缺口）。
+        const edge = Math.min(...contour.map((p) => distance(p, middle[0])));
+        expect(edge).toBeLessThan(2.2 * motor.scale);
+        for (const p of middle.slice(1)) expect(pointInPolygon(p, contour)).toBe(true);
+        expect(distance(middle[middle.length - 1], item.frame(head).o)).toBeLessThan(1e-6);
+      }
+    };
+    w.step(0.5, check);
+    expect(slid, "hangs in the middle at rest").toBeLessThan(1.5);
+    expect(low).toBeLessThan(0.5);
+    motor.setExpression("shocked");
+    motor.override("mouthOpen", 1);
+    w.step(0.6, check);
+    expect(low, "the jaw pushes it down").toBeGreaterThan(2);
+    motor.clearOverrides();
+    motor.setExpression("neutral");
+    motor.face(-1);
+    w.step(0.8, check);
+    motor.override("lean", 0.45);
+    w.step(0.8, check);
+    motor.clearOverrides();
+    slid = 0;
+    const head = { ...motor.geometry.head.top };
+    w.director.grabbed(ctx.actor, head);
+    for (let t = 0; t < 1.6; t += DT) {
+      motor.dragTo({ x: head.x + 70 * Math.sin(t * 10), y: head.y - 70 });
+      w.step(DT, () => {
+        const clip = offHead(motor.geometry.head, item.frame(motor.geometry.head).o);
+        slid = Math.max(slid, Math.abs(clip.x - rest.x));
+      });
+    }
+    expect(slid, "slides about when he is swung").toBeGreaterThan(8);
+    expect(slid).toBeLessThan(20);
+    w.director.released(ctx.actor);
+  });
+
+  it("the tie hangs straight at rest, flies about when he is swung, and settles again", () => {
     const w = makeWorld(3, { screen: true });
     const buddy = guestAt(w, COLLEAGUES.buddy, 360, 1);
-    const intern = guestAt(w, COLLEAGUES.intern, 440, 1);
+    w.step(1.5);
     expect(Math.abs(sway(buddy, 0))).toBeLessThan(0.03);
     let tie = 0;
-    let badge = 0;
-    for (const [ctx, note] of [
-      [buddy, (v: number) => (tie = Math.max(tie, v))],
-      [intern, (v: number) => (badge = Math.max(badge, v))],
-    ] as const) {
-      const head = { ...ctx.motor.geometry.head.top };
-      w.director.grabbed(ctx.actor, head);
-      for (let t = 0; t < 1.6; t += DT) {
-        ctx.motor.dragTo({ x: head.x + 70 * Math.sin(t * 10), y: head.y - 70 });
-        w.step(DT, () => {
-          const { basis } = ctx.motor.geometry.head;
-          const body = Math.atan2(basis.y.x, basis.y.y);
-          note(Math.abs(Math.atan2(Math.sin(sway(ctx, 0) - body), Math.cos(sway(ctx, 0) - body))));
-        });
-      }
-      w.director.released(ctx.actor);
+    const head = { ...buddy.motor.geometry.head.top };
+    w.director.grabbed(buddy.actor, head);
+    for (let t = 0; t < 1.6; t += DT) {
+      buddy.motor.dragTo({ x: head.x + 70 * Math.sin(t * 10), y: head.y - 70 });
+      w.step(DT, () => {
+        const { basis } = buddy.motor.geometry.head;
+        const body = Math.atan2(basis.y.x, basis.y.y);
+        tie = Math.max(tie, Math.abs(Math.atan2(Math.sin(sway(buddy, 0) - body), Math.cos(sway(buddy, 0) - body))));
+      });
     }
+    w.director.released(buddy.actor);
     expect(tie).toBeGreaterThan(0.6);
-    expect(badge).toBeLessThan(0.3);
     w.step(0.8);
     let still = 0;
     for (let t = 0; t < 8 && still < 0.5; t += DT) {

@@ -1,4 +1,4 @@
-import { clamp01, emptyBounds, extendBounds, mix, wrapAngle, type Bounds, type Vec2 } from "../core/math";
+import { clamp01, cross, emptyBounds, extendBounds, mix, sub, wrapAngle, type Bounds, type Vec2 } from "../core/math";
 import { BodyDeformer, buildBodyContour } from "./body";
 import { ARMS, BODY_HEIGHT, EYES, LEGS, SIDES, TUCKED_SHOULDER_L, type Side } from "./flork-model";
 import { solveArm } from "./arm";
@@ -58,6 +58,14 @@ export interface HeadFrame {
 export function onHead(head: HeadFrame, p: Vec2): Vec2 {
   const { o, x, y } = head.basis;
   return { x: o.x + x.x * p.x + y.x * p.y, y: o.y + x.y * p.x + y.y * p.y };
+}
+
+/** 反过来：世界里的一点落在头上的哪儿（母版静止坐标）。 */
+export function offHead(head: HeadFrame, p: Vec2): Vec2 {
+  const { o, x, y } = head.basis;
+  const d = sub(p, o);
+  const det = cross(x, y);
+  return { x: cross(d, y) / det, y: cross(x, d) / det };
 }
 
 /** `solveCharacter` 的输出：一帧完整、可直接绘制与命中测试的几何。 */
