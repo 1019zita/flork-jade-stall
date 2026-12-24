@@ -2,6 +2,7 @@ import type { Vec2 } from "../../core/math";
 import * as lib from "../../motion/action-library";
 import { until, type Script, type Wait } from "../../motion/actions";
 import { settleDown, type OfficeContext } from "../../motion/office-actions";
+import type { Flyer } from "../../scene/guest-props";
 import type { OfficeScene } from "../../scene/office-scene";
 import type { Prop } from "../../scene/props";
 import type { Side } from "../../rig/flork-model";
@@ -80,6 +81,13 @@ export function* pickUp(ctx: OfficeContext, side: Side, prop: Prop, at: () => Ve
 export function take(ctx: OfficeContext, side: Side, prop: Prop): void {
   prop.handTo(ctx.motor, side);
   ctx.motor.override(side === "L" ? "gripL" : "gripR", 1);
+}
+
+/** 飞着的东西没人接、不要了：从半空掉下来，躺在地上。 */
+export function crash(ctx: OfficeContext, thing: Flyer, vel: Vec2): void {
+  thing.land();
+  ctx.stage.remove(thing);
+  ctx.effects.spawnLitter(thing.dropped, thing.pos, vel);
 }
 
 /** 高兴得蹦两下（脚不离地，身子一伸一缩）。 */

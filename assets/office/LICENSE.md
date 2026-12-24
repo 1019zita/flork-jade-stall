@@ -10,8 +10,8 @@ The office set artwork in this folder (the furniture and desk items, the office 
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 Credit "Flork's Jade Stall by 1019zita" with a link to https://github.com/1019zita/flork-jade-stall. No commercial use.
 
-这些图用 GPT 生图工具（通过 Codex 调用）画成：画风参考 `assets/props/` 里的道具图和气泡图集，结构参考代码画的草图和排版图（`src/living/render/office-sketch.ts` 等），出图后抠成透明底。做法和提示词见 [PROMPTS.md](PROMPTS.md)。
-The artwork was made with GPT image generation (through Codex), using the props and balloons in `assets/props/` as style references and code-drawn sketches and layout sheets (such as `src/living/render/office-sketch.ts`) as structure references, then cut out to a transparent background. See [PROMPTS.md](PROMPTS.md) for the method and the prompts.
+这些图用 GPT 生图工具（通过 Codex 调用）画成：画风参考 `assets/props/` 里的道具图和气泡图集，结构参考代码画的草图和排版图（`src/living/render/office-sketch.ts` 等），出图后抠成透明底。小苗、毛线帽、毛球和爆米花这几张是用代码画的。做法和提示词见 [PROMPTS.md](PROMPTS.md)。
+The artwork was made with GPT image generation (through Codex), using the props and balloons in `assets/props/` as style references and code-drawn sketches and layout sheets (such as `src/living/render/office-sketch.ts`) as structure references, then cut out to a transparent background. The sprout, the beanie, its pompom and the popcorn are drawn by code. See [PROMPTS.md](PROMPTS.md) for the method and the prompts.
 
 仓库里的代码是 MIT，见 [LICENSE](../../LICENSE)。
 The code in this repository is MIT, see [LICENSE](../../LICENSE).

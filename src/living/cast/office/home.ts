@@ -11,7 +11,7 @@ import { hourIn } from "./hours";
 
 /** 到点喊下班：同事提着包过来招呼一声，他头也不抬“one sec…”，同事挥挥手先走了，留他一个人叹气。 */
 
-const { buddy } = COLLEAGUES;
+const { tie } = COLLEAGUES;
 /** 提着包走，手垂在身前这么低（身体局部）。 */
 const CARRY_BAG = { x: 38, y: -22 };
 /** 平常什么时候有人喊下班（点钟）。喊过一回，这么久（秒）之内不再喊。 */
@@ -27,7 +27,7 @@ export function homeVisit(scene: OfficeScene): OfficeVisit {
     weight: () => 2.4,
     begin(director) {
       last = scene.time;
-      director.enter(1, buddy.id, (ctx) => callItADay(ctx, director), buddy);
+      director.enter(1, tie.id, (ctx) => callItADay(ctx, director), tie);
     },
   };
 }

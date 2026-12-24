@@ -5,8 +5,8 @@ import * as lib from "../../src/living/motion/action-library";
 import type { Script } from "../../src/living/motion/actions";
 import type { OfficeContext } from "../../src/living/motion/office-actions";
 import { offHead, onHead } from "../../src/living/rig/solve";
-import { Files, Laptop, PaperPlane } from "../../src/living/scene/guest-props";
-import { WEAR } from "../../src/living/scene/wear";
+import { Files, Kernel, Laptop, PaperPlane, Popcorn } from "../../src/living/scene/guest-props";
+import { Outfit, WEAR } from "../../src/living/scene/wear";
 import { DT, makeWorld } from "./support/office-world";
 
 type World = ReturnType<typeof makeWorld>;
@@ -31,6 +31,23 @@ const sway = (ctx: OfficeContext, i: number): number => {
   const { y } = ctx.actor.outfit!.items[i].frame(ctx.motor.geometry.head);
   return Math.atan2(y.x, y.y);
 };
+/** 穿着的那件和身体差多少角度（弧度）：立着的（小苗、毛球）不动的时候和身体一个方向。 */
+const askew = (ctx: OfficeContext, i: number): number => {
+  const { y } = ctx.motor.geometry.head.basis;
+  const off = sway(ctx, i) - Math.atan2(y.x, y.y);
+  return Math.abs(Math.atan2(Math.sin(off), Math.cos(off)));
+};
+/** 拎着头左右甩 `seconds` 秒再松手；`each` 每一步都调用。 */
+function shake(w: World, ctx: OfficeContext, seconds: number, each: () => void): void {
+  const { motor } = ctx;
+  const head = { ...motor.geometry.head.top };
+  w.director.grabbed(ctx.actor, head);
+  for (let t = 0; t < seconds; t += DT) {
+    motor.dragTo({ x: head.x + 70 * Math.sin(t * 10), y: head.y - 70 });
+    w.step(DT, each);
+  }
+  w.director.released(ctx.actor);
+}
 
 describe("office guests: what they wear", () => {
   it.each(PEOPLE.map((p) => [p.id, p] as const))("%s: everything stays on the head through bends, turns and swings", (_, who) => {
@@ -63,15 +80,12 @@ describe("office guests: what they wear", () => {
     w.step(1.5, check);
   });
 
-  it.each([
-    ["the coworker", COLLEAGUES.buddy, 0, WEAR.tieRed],
-    ["the boss", COLLEAGUES.boss, 0, WEAR.tieNavy],
-  ] as const)("%s has his tie in the middle of the body, under the mouth, whichever way he faces", (_, who, i, spec) => {
+  it("the tie is in the middle of the body, under the mouth, whichever way its wearer faces", () => {
     for (const facing of [1, -1] as const) {
       const w = makeWorld(3, { screen: true });
-      const ctx = guestAt(w, who, 380, facing);
+      const ctx = guestAt(w, COLLEAGUES.tie, 380, facing);
       const { geometry } = ctx.motor;
-      const box = ctx.actor.outfit!.items[i].box(geometry.head);
+      const box = ctx.actor.outfit!.items[0].box(geometry.head);
       const xs = geometry.contour.map((p) => p.x);
       const left = Math.min(...xs);
       const right = Math.max(...xs);
@@ -79,14 +93,14 @@ describe("office guests: what they wear", () => {
       expect(box.x0).toBeGreaterThan(left + 4);
       expect(box.x1).toBeLessThan(right - 4);
       expect(Math.abs((box.x0 + box.x1) / 2 - (left + right) / 2) / (right - left)).toBeLessThan(0.15);
-      expect(ctx.actor.outfit!.items[i].spec).toBe(spec);
+      expect(ctx.actor.outfit!.items[0].spec).toBe(WEAR.tieRed);
       expect(box.y0).toBeGreaterThan(geometry.head.mouth.y - 2);
     }
   });
 
   it("the lanyard is a loop round his neck: both ends tuck in at the outline, the middle slides but never off him, and it keeps clear of an open mouth", () => {
     const w = makeWorld(3, { screen: true });
-    const ctx = guestAt(w, COLLEAGUES.intern, 400, 1);
+    const ctx = guestAt(w, COLLEAGUES.badge, 400, 1);
     const { motor } = ctx;
     const item = ctx.actor.outfit!.items[0];
     const rest = item.spec.at;
@@ -137,30 +151,61 @@ describe("office guests: what they wear", () => {
 
   it("the tie hangs straight at rest, flies about when he is swung, and settles again", () => {
     const w = makeWorld(3, { screen: true });
-    const buddy = guestAt(w, COLLEAGUES.buddy, 360, 1);
+    const ctx = guestAt(w, COLLEAGUES.tie, 360, 1);
     w.step(1.5);
-    expect(Math.abs(sway(buddy, 0))).toBeLessThan(0.03);
+    expect(Math.abs(sway(ctx, 0))).toBeLessThan(0.03);
     let tie = 0;
-    const head = { ...buddy.motor.geometry.head.top };
-    w.director.grabbed(buddy.actor, head);
-    for (let t = 0; t < 1.6; t += DT) {
-      buddy.motor.dragTo({ x: head.x + 70 * Math.sin(t * 10), y: head.y - 70 });
-      w.step(DT, () => {
-        const { basis } = buddy.motor.geometry.head;
-        const body = Math.atan2(basis.y.x, basis.y.y);
-        tie = Math.max(tie, Math.abs(Math.atan2(Math.sin(sway(buddy, 0) - body), Math.cos(sway(buddy, 0) - body))));
-      });
-    }
-    w.director.released(buddy.actor);
+    shake(w, ctx, 1.6, () => {
+      tie = Math.max(tie, askew(ctx, 0));
+    });
     expect(tie).toBeGreaterThan(0.6);
     w.step(0.8);
     let still = 0;
     for (let t = 0; t < 8 && still < 0.5; t += DT) {
       w.step(DT);
-      still = Math.abs(sway(buddy, 0)) < 0.25 ? still + DT : 0;
+      still = Math.abs(sway(ctx, 0)) < 0.25 ? still + DT : 0;
     }
     expect(still, "the tie calms down").toBeGreaterThanOrEqual(0.5);
   }, 20_000);
+
+  it.each([
+    ["the sprout", COLLEAGUES.sprout],
+    ["the pompom", COLLEAGUES.beanie],
+  ] as const)("%s stands up straight, whips about when its wearer is swung without ever lying flat, and springs back", (_, who) => {
+    const w = makeWorld(3, { screen: true });
+    const ctx = guestAt(w, who, 360, 1);
+    const { limit } = ctx.actor.outfit!.items[0].spec.hang!;
+    expect(askew(ctx, 0), "upright at rest").toBeLessThan(0.02);
+    // 走起来的时候也在点头。
+    let nod = 0;
+    ctx.motor.walkTo(300);
+    w.step(1, () => {
+      nod = Math.max(nod, askew(ctx, 0));
+    });
+    expect(nod).toBeGreaterThan(0.03);
+    let most = 0;
+    shake(w, ctx, 1.6, () => {
+      most = Math.max(most, askew(ctx, 0));
+    });
+    expect(most).toBeGreaterThan(0.3);
+    expect(most).toBeLessThanOrEqual(limit! + 1e-6);
+    // 落了地站定，两秒之内就立稳了。
+    let still = 0;
+    for (let t = 0; t < 8 && still < 0.5; t += DT) {
+      w.step(DT);
+      still = ctx.motor.mode === "ground" && askew(ctx, 0) < 0.1 ? still + DT : 0;
+    }
+    expect(still, "back upright").toBeGreaterThanOrEqual(0.5);
+  }, 20_000);
+
+  it("a balloon comes out above the hat, not on it", () => {
+    const rise = (who: Colleague): Outfit["rise"] => new Outfit(who.wear).rise;
+    expect(rise(COLLEAGUES.tie)).toEqual({ face: 0, back: 0 });
+    // 帽檐压得住额头，帽顶的毛球在后脑勺那一头，更高。
+    expect(rise(COLLEAGUES.beanie).face).toBeGreaterThan(8);
+    expect(rise(COLLEAGUES.beanie).back).toBeGreaterThan(rise(COLLEAGUES.beanie).face);
+    expect(rise(COLLEAGUES.sprout).face).toBeGreaterThan(8);
+  });
 });
 
 describe("office guests: the host turns to them on his chair", () => {
@@ -188,7 +233,7 @@ describe("office guests: what they bring", () => {
   it("a pile of files is carried in both hands, and lands on the desk where it was let go", () => {
     const w = makeWorld(5, { screen: true, autonomy: false });
     const files = w.scene.bring(new Files());
-    const ctx = guestAt(w, COLLEAGUES.pm, 380, -1);
+    const ctx = guestAt(w, COLLEAGUES.sprout, 380, -1);
     lib.bringAlong(ctx, files, { x: 41, y: -26 });
     w.step(1.2);
     expect(distance(ctx.motor.handEnd("R"), files.pos)).toBeLessThan(0.01);
@@ -221,6 +266,35 @@ describe("office guests: what they bring", () => {
     }
   });
 
+  it("the popcorn tub is hugged with both hands and stays upright however its carrier bends; a kernel tumbles along its path", () => {
+    const w = makeWorld(5, { screen: true, autonomy: false });
+    const tub = w.scene.bring(new Popcorn());
+    const ctx = guestAt(w, COLLEAGUES.beanie, 380, 1);
+    lib.bringAlong(ctx, tub, { x: 37, y: -29 });
+    w.step(1.2);
+    for (const lean of [0, 0.25, -0.15]) {
+      ctx.motor.override("lean", lean);
+      w.step(1);
+      expect(distance(ctx.motor.handEnd("R"), tub.pos)).toBeLessThan(0.01);
+      expect(distance(ctx.motor.handEnd("L"), tub.toWorld(tub.spec.support!))).toBeLessThan(2);
+      expect(Math.abs(tub.angle)).toBeLessThan(0.02);
+    }
+    const looks = new Set<string>();
+    for (const look of [0, 0.4, 0.999]) {
+      const kernel = new Kernel(look);
+      looks.add(kernel.spec.sprite!);
+      kernel.fly((t) => ({ at: { x: 40 * t, y: -30 * Math.sin(Math.PI * t) }, tumble: 6 * t }), 0.5);
+      for (let t = 0; t < 0.25; t += DT) kernel.update(DT, null, 1);
+      expect(kernel.flying).toBe(true);
+      expect(distance(kernel.point("center"), { x: 20, y: -30 })).toBeLessThan(1);
+      for (let t = 0; t < 0.5; t += DT) kernel.update(DT, null, 1);
+      expect(kernel.flying).toBe(false);
+      expect(distance(kernel.pos, { x: 40, y: 0 })).toBeLessThan(0.01);
+      expect(kernel.dropped.sprite).toBe(kernel.spec.sprite);
+    }
+    expect(looks.size).toBe(3);
+  });
+
   it("the laptop turns from red to green once it is fixed", () => {
     const laptop = new Laptop();
     laptop.update(DT, null, 1);
@@ -240,7 +314,7 @@ describe("office guests: poked, picked up and thrown", () => {
     w.step(2);
     w.director.poke(guest, guest.motor.geometry.head.center);
     w.step(0.2);
-    expect(guest.runner.name).toBe("buddy");
+    expect(guest.runner.name).toBe("tie");
     expect(guest.speech.bubble).not.toBeNull();
     for (let i = 0; i < 5; i += 1) {
       w.director.poke(guest, guest.motor.geometry.head.center);
@@ -287,7 +361,7 @@ describe("office guests: poked, picked up and thrown", () => {
 
   it("a guest in front of the desk is what the mouse finds, not the desk behind him", () => {
     const w = makeWorld(6, { screen: true, autonomy: false });
-    const ctx = guestAt(w, COLLEAGUES.buddy, 242, -1);
+    const ctx = guestAt(w, COLLEAGUES.tie, 242, -1);
     const { geometry } = ctx.motor;
     const belly = { x: ctx.motor.root.x, y: ctx.motor.root.y - 20 };
     expect(pointInPolygon(belly, geometry.contour)).toBe(true);

@@ -27,6 +27,8 @@ export interface Ticket {
 
 /** 屏幕上现在是什么：正常写着、报错（红）、刚修好（绿，几秒后回到正常）。 */
 export type ScreenMood = "code" | "error" | "fixed";
+/** 放着的片子演到哪一段：平常的，还是画面一黑、要出事了。 */
+export type FilmPart = "easy" | "tense";
 
 const LINES: readonly [number, number] = [22, 44];
 /** 一行代码平均敲多少下键盘。 */
@@ -55,9 +57,9 @@ const GLOW: Readonly<Record<ScreenMood, readonly [number, number, number]>> = {
   fixed: [118, 232, 146],
 };
 const GLOW_LEVEL: Readonly<Record<ScreenMood, number>> = { code: 0.55, error: 0.72, fixed: 0.72 };
-/** 摸鱼时屏幕上放着片子：暖色，忽明忽暗。 */
-const SLACK_GLOW = [255, 190, 104] as const;
-const SLACK_LEVEL = 0.62;
+/** 屏幕上放着片子：平常的那一段暖洋洋的、忽明忽暗，要出事的那一段又冷又暗。 */
+const FILM_GLOW: Readonly<Record<FilmPart, readonly [number, number, number]>> = { easy: [255, 190, 104], tense: [104, 128, 196] };
+const FILM_LEVEL: Readonly<Record<FilmPart, number>> = { easy: 0.62, tense: 0.2 };
 /** 他睡着、没人动键盘这么久以后，屏幕暗下来（秒），暗到几成。 */
 const DIM_AFTER = 14;
 const DIM_LEVEL = 0.42;
@@ -86,8 +88,8 @@ export class OfficeWork {
   asleep = false;
   /** 睡着多久了（秒）；醒着是 0。 */
   slept = 0;
-  /** 正摸鱼：屏幕上放着片子（见 {@link slack}）。 */
-  slacking = false;
+  /** 屏幕上放着片子，演到哪一段（见 {@link play}）；没在看是 null。 */
+  film: FilmPart | null = null;
 
   private readonly tint: readonly [Dyn1, Dyn1, Dyn1];
   private readonly light = new Dyn1({ f: 2.4, z: 0.8, r: 0 }, GLOW_LEVEL.code);
@@ -256,13 +258,19 @@ export class OfficeWork {
   // 他的状态
   // ------------------------------------------------------------------
 
-  /** 开始、不再摸鱼。收起来的时候是“啪”地一下切回代码的，不慢慢变。 */
-  slack(on: boolean): void {
-    if (this.slacking === on) return;
-    this.slacking = on;
-    if (on) return;
-    this.tint.forEach((channel, i) => channel.reset(GLOW[this.mood][i]));
-    this.light.kick(3);
+  /** 放片子、演到下一段；null 是不看了：“啪”地一下切回代码，不慢慢变。 */
+  play(part: FilmPart | null): void {
+    const before = this.film;
+    if (before === part) return;
+    this.film = part;
+    if (part === null) {
+      this.tint.forEach((channel, i) => channel.reset(GLOW[this.mood][i]));
+      this.light.kick(3);
+    } else if (before === "tense") {
+      // 有东西从黑里蹦出来：满屏一闪。
+      this.tint.forEach((channel) => channel.reset(255));
+      this.light.reset(1);
+    }
   }
 
   /** 该喝一口了：有点困、咖啡劲过了、离上一口够久。 */
@@ -314,11 +322,13 @@ export class OfficeWork {
       this.fixedLeft -= dt;
       if (this.fixedLeft <= 0) this.mood = "code";
     }
-    const goal = this.slacking ? SLACK_GLOW : GLOW[this.mood];
+    const { film } = this;
+    const goal = film ? FILM_GLOW[film] : GLOW[this.mood];
     this.tint.forEach((channel, i) => channel.step(dt, goal[i]));
-    if (this.slacking) {
-      // 片子一个镜头接一个镜头地切：亮度一格一格地跳。
-      this.light.step(dt, SLACK_LEVEL + 0.3 * noise1(Math.floor(this.clock * 5) * 1.7, 41));
+    if (film) {
+      // 片子一个镜头接一个镜头地切：亮度一格一格地跳；要出事的那一段没什么光，也就不怎么跳。
+      const level = FILM_LEVEL[film];
+      this.light.step(dt, level * (1 + 0.5 * noise1(Math.floor(this.clock * 5) * 1.7, 41)));
       return;
     }
     const dim = this.asleep && this.sinceStroke > DIM_AFTER;

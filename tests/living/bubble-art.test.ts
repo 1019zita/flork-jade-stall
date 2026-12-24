@@ -11,7 +11,7 @@ describe("hand-lettered speech balloons", () => {
     const cases = ENTRIES.map(({ content: { sprite, text, piece } }) =>
       sprite ? ICON_BUBBLES[sprite] : text ? WORD_BUBBLES[text] : DETAIL_BUBBLES[piece!],
     );
-    expect(cases).toHaveLength(70);
+    expect(cases).toHaveLength(68);
     expect(new Set(cases)).toEqual(new Set(tiles));
     for (const { reaction: { bubble } } of Object.values(RESULTS)) {
       expect(bubble.sprite ? ICON_BUBBLES[bubble.sprite] : WORD_BUBBLES[bubble.text!]).toBeDefined();

@@ -878,7 +878,7 @@ export function* ship(ctx: OfficeContext): Script {
   }
 }
 
-/** 交掉了：同事撂在桌上的那摞文件一把扬了，纸片满天飞。 */
+/** 交掉了：同事撂在桌上的那摞工单一把扬了，纸片满天飞。 */
 function tossFiles(ctx: OfficeContext): void {
   const { stage, effects, rng } = ctx;
   const { pile } = stage;

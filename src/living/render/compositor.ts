@@ -1,5 +1,5 @@
 import type { Actor } from "../cast/actor";
-import type { Vec2 } from "../core/math";
+import { lerp, type Vec2 } from "../core/math";
 import { JadePainter } from "../jade/jade-painter";
 import { JadePiece } from "../jade/piece";
 import { SIDES, type Side } from "../rig/flork-model";
@@ -48,6 +48,14 @@ const NOTE_CLOSE_UP = 2.3;
 
 /** 甩出来的小东西离地面这么近（世界单位）时，脚下画一小片影子。 */
 const LITTER_SHADOW_LIFT = 20;
+
+/** 气泡从哪儿冒出来：头顶；戴着帽子、顶着小苗的从那上面。 */
+function bubbleFoot({ motor, outfit }: Actor): Vec2 {
+  const { top } = motor.geometry.head;
+  if (!outfit) return top;
+  const { face, back } = outfit.rise;
+  return { x: top.x, y: top.y - lerp(back, face, (motor.channel("facing") + 1) / 2) * motor.scale };
+}
 
 /** 碰撞沿用外接圆，贴边时按旋转、压扁和淡出后的真实轮廓补齐间隙。 */
 function boulderCenter(p: Pebble, bounds: ScreenBounds, sx: number, sy: number): Vec2 {
@@ -274,7 +282,7 @@ export class Compositor<S extends Stage = Stage> {
       add(b.x0 - 1, b.y0 - 1, b.x1 + 1, b.y1 + 1);
     }
     // 头顶右上方的气泡：没有气泡也预留着，免得每冒一个气泡画布就要重新分配一次。
-    const top = geo.head.top;
+    const top = bubbleFoot(actor);
     // 气泡靠右时往左移，主角举石时上移，还要留出弹簧过冲的空间。
     const obstacle = host ? stage.bubbleObstacle() : undefined;
     const ceiling = obstacle ? Math.min(top.y, obstacle.y0) : top.y;
@@ -458,7 +466,7 @@ export class Compositor<S extends Stage = Stage> {
 
     const { stage } = frame;
     const obstacle = actor === frame.host ? stage.bubbleObstacle() : undefined;
-    const { x, y, w, h } = placeBubble(tile, actor.motor.geometry.head.top, bubble.pop.y, stage.screen, obstacle);
+    const { x, y, w, h } = placeBubble(tile, bubbleFoot(actor), bubble.pop.y, stage.screen, obstacle);
     ctx.drawImage(atlas.image, tile.x, tile.y, tile.w, tile.h, x, y, w, h);
     const cx = x + w * 0.5;
     const cy = y + h * 0.47;

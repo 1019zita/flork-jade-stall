@@ -11,9 +11,11 @@
 | `typing_words.png` | 敲键盘时蹦出来的拟声词和代码符号（图集） | fx |
 | `office_bubbles.png` | 工位的对话气泡（图集） | talk |
 | `supply_*.png`、`cursor_arrow.png` | 甩他时掉出来的文具（签字笔、圆珠笔、铅笔、三色便利贴、两种废纸团、订书机、曲别针、长尾夹），彩蛋里他攥住的那支光标 | supplies（一张图画十二样，再切开） |
-| `wear_*.png` | 来串门的同事身上戴的（红领带、藏青领带、耳机、小胡子、头顶三根头发、蝴蝶结） | wear（一张图画七样，再切开；其中的工牌后来重画了） |
-| `wear_badge.png`、`wear_lanyard.png` | 实习生的工牌：牌子，和套在脖子上的带子 | strap（一张图画两样，再切开） |
-| `guest_*.png` | 同事带来的东西（笔记本、一摞文件、纸飞机、礼炮、公文包） | carry（一张图画五样，再切开） |
+| `wear_tie_red.png`、`wear_headphones.png` | 来串门的同事身上戴的：红领带、耳机 | wear（一张图画七样，再切开；工牌后来重画了，其余四样不用了） |
+| `wear_badge.png`、`wear_lanyard.png` | 工牌：牌子，和套在脖子上的带子 | strap（一张图画两样，再切开） |
+| `wear_sprout.png`、`wear_beanie.png`、`wear_pompom.png` | 实习生头顶的小苗，毛线帽和帽顶的毛球 | 用代码画的（见最后一节） |
+| `guest_laptop.png`、`guest_files.png`、`guest_plane.png`、`guest_popper.png`、`guest_bag.png` | 同事带来的东西：笔记本、一摞工单、纸飞机、礼炮、公文包 | carry（一张图画五样，再切开） |
+| `guest_popcorn.png`、`popcorn_*.png` | 一桶爆米花，和蹦出来的三颗 | 用代码画的（见最后一节） |
 | `mug_star.png` | 同事自己的杯子（和咖啡杯是一对） | guest |
 | `visitor_bubbles.png` | 来访时说的十二句（图集） | talk2 |
 | `monitor_front.png` | 转过来的显示器（正面，屏幕空着） | front |
@@ -433,3 +435,13 @@ Outline: black crayon outline of even weight, much finer than in Image 1 (about 
 Composition/framing: a single object, fully visible, same place and size on the canvas as in Image 1.
 Avoid: thick rope-like outlines, blur, white halos, text, patterns on the cloth, objects on the table, drop shadows, perspective distortion, changing the viewpoint or the height of the front edge line.
 ```
+
+## 用代码画的：小苗、毛线帽、爆米花
+
+实习生头顶的小苗、毛线帽和帽顶的毛球，还有一起看片子时抱来的爆米花（一整桶，和蹦出来的三颗）。这七张没有用生图模型，是一个 Python 小脚本（numpy、scipy、Pillow）照着上面那些图的样子画的，所以没有提示词：
+
+- **形状**：每件一条封闭的轮廓。毛线帽的下沿照着头的轮廓走；毛球和帽子分开画，才能自己晃。落笔之前让整张图的坐标慢慢飘一点、再轻轻抖一点，线就不会直得像尺子画的。
+- **底色**：平涂，叠几块边缘分明、深一成左右的水彩印子，再加一层很淡的纸纹。
+- **线**：黑蜡笔，1.15 个世界单位粗（爆米花小，0.7），边缘带颗粒；里面的罗纹、叶脉用同色系的深色，更细。
+- **高光**：左上角两笔短短的白。
+- **存盘**：先按每个世界单位 30 像素画，再缩到 10 像素，和别的图一样。定位点写在 `src/living/scene/wear.ts` 和 `src/living/scene/guest-props.ts`。

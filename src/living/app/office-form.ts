@@ -60,17 +60,17 @@ const OFFICE_VISIT_MENU: readonly IdleGroup[] = [
       ["coffee", "送咖啡"],
       ["cheers", "碰杯"],
       ["highfive", "路过击掌"],
+      ["film", "一起看片子"],
       ["lunch", "纸飞机约饭"],
       ["home", "喊下班"],
     ],
   },
   {
-    title: "谈工作",
+    title: "一起干活",
     actions: [
       ["hint", "指出 bug"],
       ["help", "抱着电脑求助"],
-      ["files", "抱来一摞文件"],
-      ["boss", "老板巡视"],
+      ["files", "实习生交工单"],
       ["party", "庆祝上线"],
     ],
   },
@@ -114,7 +114,8 @@ function status(stage: OfficeScene): string {
  * B 形态：程序员工位（网址带 `?form=office`）。他坐在转椅上写代码：撞上 bug 就改，难找的戴上眼镜凑近了看；
  * 困了靠着喝口咖啡或茶，喝完走出画面去续；太困又没人理就趴在桌上睡；写完交工单（behavior/office-routine.ts）。
  * 甩他掉文具，甩满 5 秒他自己攥住光标、一脸社畜地跳下来回正（behavior/office-antics.ts）。
- * 隔几分钟有同事来串门：送咖啡、击掌、指 bug、老板巡视……（cast/office-visits.ts）。控制台的隐藏入口是桌上的便利贴。
+ * 他和几个同事（也是朋友）一起照看着一个公益服务器，隔几分钟就有人来串门：送咖啡、击掌、一起看片子、指 bug、交工单……
+ * （cast/office-visits.ts）。控制台的隐藏入口是桌上的便利贴。
  * 他睡着了、你又好几分钟没动鼠标的话，会有同事溜进来替他把活干完（cast/office/nightshift.ts）。
  */
 export function officeForm(seed = 1): Form<OfficeScene> {
@@ -134,7 +135,7 @@ export function officeForm(seed = 1): Form<OfficeScene> {
       style: { protest: "let go!", shed: (dt, motor) => void ctx.effects.emitSwingLitter(dt, motor, OFFICE_SUPPLIES) },
       menu: OFFICE_VISIT_MENU,
       whyNot:
-        "现在叫不来：还有人在，或者他正睡着、走开了、被拎着。碰杯要他杯子里还有喝的；再送一摞文件、趁他睡着来帮忙，都得等桌上那摞清掉。",
+        "现在叫不来：还有人在，或者他正睡着、走开了、被拎着。碰杯要他杯子里还有喝的；再交一摞工单、趁他睡着来帮忙，都得等桌上那摞清掉。",
     }),
     panel: () => ({ idle: OFFICE_IDLE, entry: "桌上的便利贴" }),
     status: () => status(stage),

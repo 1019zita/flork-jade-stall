@@ -7,9 +7,9 @@ import { COLLEAGUES } from "../colleagues";
 import { arrive, duet, giveUp } from "../duet";
 import { behindX, headOf, nod, pose, receiving, turnBack, turnToVisitor, type OfficeDirector, type OfficeVisit } from "./common";
 
-/** 探头看屏幕：戴耳机的开发站到他身后，看两眼就指出哪儿写错了；他一改就好。 */
+/** 探头看屏幕：戴耳机的那位站到他身后，看两眼就指出哪儿写错了；他一改就好。 */
 
-const { dev } = COLLEAGUES;
+const { phones } = COLLEAGUES;
 /** 站得比平常靠前一点：要探着头看屏幕。 */
 const PEEK_X = 60;
 
@@ -23,7 +23,7 @@ export function hintVisit(scene: OfficeScene): OfficeVisit {
     weight: () => 2.4,
     begin(director) {
       work.stump();
-      director.enter(-1, dev.id, (ctx) => pointOut(ctx, director, () => behindX(scene, dev.scale, PEEK_X)), dev);
+      director.enter(-1, phones.id, (ctx) => pointOut(ctx, director, () => behindX(scene, phones.scale, PEEK_X)), phones);
     },
   };
 }

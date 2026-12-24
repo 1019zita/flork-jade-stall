@@ -3,7 +3,7 @@ import { lerp, type Vec2 } from "../core/math";
 import { EYES, SIDES, type Side } from "../rig/flork-model";
 import { CODE_ROWS } from "../scene/desk-gear";
 import { Mug, WORN_GLASSES } from "../scene/desk-items";
-import { Laptop, LAPTOP_SCREEN } from "../scene/guest-props";
+import { Flyer, Laptop, LAPTOP_SCREEN } from "../scene/guest-props";
 import { ArmHoodie, coatBox, NOTE_IDS, NOTE_SIZE, NOTE_SLOTS, NOTE_SPRITE, noteCell, StickyNote, type CoatPlacement } from "../scene/night-kit";
 import { chairGeometry, deskTopYAtFloor, INK, OFFICE_SET, type ChairPose } from "../scene/office-set";
 import { OFFICE_HOME_FLOOR_Y, type OfficeScene } from "../scene/office-scene";
@@ -36,9 +36,9 @@ const DESK_PIECES: ReadonlyArray<readonly [DeskPiece, (ctx: CanvasRenderingConte
  * 工位的画法：布景是手绘贴图（render/office-art.ts），对在 scene/office-set.ts 的几何上；贴图缺了画草图（render/office-sketch.ts）。
  *
  * 层序（后 → 前）：桌子的影子 → 转椅（总在他身后）→ 他攥住的光标（彩蛋）→ 主角（戴着的眼镜画在身体和身前的手臂之间，手里的杯子最后）
- *                  → 桌子那一层（桌子、显示器、垂下来的线、键盘、鼠标、便利贴、放在桌上的杯子和文件；键盘被拉走了就画在最后）
- *                  → 搁在近端桌边的眼镜 → 屏幕漏出来的光 → 飞回桌上的杯子、眼镜，飞着的纸飞机 → 敲键盘蹦出来的小字
- *                  → 来访的人和他们手里的东西（之后由合成器画石子、文具、粒子、漫画标记、气泡）。
+ *                  → 桌子那一层（桌子、显示器、垂下来的线、键盘、鼠标、便利贴、放在桌上的杯子和工单；键盘被拉走了就画在最后）
+ *                  → 搁在近端桌边的眼镜 → 屏幕漏出来的光 → 飞回桌上的杯子、眼镜 → 敲键盘蹦出来的小字
+ *                  → 来访的人和他们手里的东西 → 扔在半空的纸飞机、爆米花（之后由合成器画石子、文具、粒子、漫画标记、气泡）。
  * 主角和桌子那一层的前后看 OfficeScene.hostLayer：
  * - 坐在转椅上：他的那一遍按桌面分界线（OfficeScene.splitY）切成两半，线以下画在桌子那一层之前（被桌子挡住），
  *   线以上画在之后（挡住桌子后半和显示器）；敲键盘、拿杯子的手都在线以上，自然在桌上的东西前面；
@@ -65,7 +65,7 @@ export class OfficePainter implements StagePainter<OfficeScene> {
         // 两只手提着的外套：在身子前面、右手后面。
         const { hoodie } = scene;
         if (side === "R" && hoodie?.heldBy(actor.motor)) drawCoat(ctx, kit.sprites, hoodie.onBack(host.motor));
-        // 眼镜捏在指头里，文件、公文包、礼炮攥在手里：画在手后面。杯子盖在手上（手指从杯柄里穿过去），见 paintCups。
+        // 眼镜捏在指头里，工单、公文包、礼炮攥在手里：画在手后面。杯子盖在手上（手指从杯柄里穿过去），见 paintCups。
         for (const item of items) if (item.heldBy(actor.motor, side) && !(item instanceof Mug || item instanceof ArmHoodie)) draw(item);
         kit.character.arm(ctx, actor.motor.geometry, side, time);
         // 外套搭在小臂上。
@@ -142,8 +142,8 @@ export class OfficePainter implements StagePainter<OfficeScene> {
       for (const side of SIDES) if (skip(side)) drawArm(side);
     }
 
-    // 从他手里飞回桌上的杯子、眼镜，飞着的纸飞机：路上在最前面，落稳了才归进桌子那一层。
-    for (const item of items) if (scene.onDesk(item) && !item.resting) draw(item);
+    // 从他手里飞回桌上的杯子、眼镜：路上在最前面，落稳了才归进桌子那一层。
+    for (const item of items) if (scene.onDesk(item) && !item.resting && !(item instanceof Flyer)) draw(item);
     this.pops(ctx, scene, kit.sprites);
 
     // 来访的人：站在屏幕地面上，整个人在布景前面。手伸到显示器前面时垫一圈白边，黑线才不会糊在黑屏幕上。
@@ -163,6 +163,8 @@ export class OfficePainter implements StagePainter<OfficeScene> {
       kit.actor(visitor, armOf(visitor, overMonitor), { backing });
       paintCups(visitor);
     }
+    // 扔在半空的东西：谁都挡不住它（爆米花要看得见它进了谁的嘴）。
+    for (const item of items) if (item instanceof Flyer && !item.held) draw(item);
   }
 
   /**

@@ -1,8 +1,8 @@
 import type { OfficeScene } from "../scene/office-scene";
-import { bossVisit } from "./office/boss";
 import { cheersVisit, coffeeVisit } from "./office/coffee";
 import type { OfficeVisit } from "./office/common";
 import { filesVisit } from "./office/files";
+import { filmVisit } from "./office/film";
 import { helpVisit } from "./office/help";
 import { highfiveVisit } from "./office/highfive";
 import { hintVisit } from "./office/hint";
@@ -16,12 +16,12 @@ const OFFICE_VISITS: ReadonlyArray<(scene: OfficeScene) => OfficeVisit> = [
   coffeeVisit,
   cheersVisit,
   highfiveVisit,
+  filmVisit,
   lunchVisit,
   homeVisit,
   hintVisit,
   helpVisit,
   filesVisit,
-  bossVisit,
   partyVisit,
   nightshiftVisit,
 ];

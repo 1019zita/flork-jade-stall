@@ -25,7 +25,7 @@ export interface PropSpec {
   stowed?: boolean;
   /** 被拿着且没有指定瞄准方向时，前方的默认局部角度（面朝 +x）。 */
   holdAim: number;
-  /** 两只手端着走的大件（一摞文件、摊开的笔记本）：另一只手托在哪儿（图像像素），见 motion/action-library.ts 的 carry。 */
+  /** 两只手端着走的大件（一摞工单、摊开的笔记本、一桶爆米花）：另一只手托在哪儿（图像像素），见 motion/action-library.ts 的 carry。 */
   support?: Vec2;
   /** 特征点（图像像素）：光源、镜片中心、石头中心等。 */
   points: Partial<Record<"lens" | "center" | "top" | "tip" | "nozzle" | "handle2" | "blade" | "seat" | "base", Vec2>>;

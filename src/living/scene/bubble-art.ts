@@ -66,8 +66,6 @@ export const WORD_BUBBLES = {
   "shh…": cell(789, 424, 1031, 618, 800, 615, 38, OFFICE_ATLAS),
   "home!": cell(1050, 424, 1297, 619, 1061, 617, 40, OFFICE_ATLAS),
   "LGTM!": cell(6, 633, 254, 830, 19, 828, 40, OFFICE_ATLAS),
-  "meeting?": cell(267, 633, 513, 828, 278, 826, 44, OFFICE_ATLAS),
-  "deadline!": cell(528, 633, 773, 829, 540, 827, 46, OFFICE_ATLAS),
   "one sec…": cell(789, 633, 1036, 827, 803, 825, 44, OFFICE_ATLAS),
   "bye!": cell(1050, 633, 1295, 829, 1061, 827, 36, OFFICE_ATLAS),
   // 同事来串门时说的。

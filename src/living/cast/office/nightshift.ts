@@ -12,7 +12,7 @@ import { watch } from "../duet";
 import { headOf, pose, turnToVisitor, type OfficeDirector, type OfficeVisit } from "./common";
 
 /**
- * 隐藏剧情：他趴在桌上睡着了，你又好几分钟没动鼠标，手头的活还没干完——戴耳机的开发踮着脚溜进来，
+ * 隐藏剧情：他趴在桌上睡着了，你又好几分钟没动鼠标，手头的活还没干完——戴耳机的那位踮着脚溜进来，
  * 给他盖上外套，绕到桌子右边，把显示器转向自己、把键盘从他脸底下抽过来，替他把 bug 一行行改完；
  * 东西归位，在他脑门上贴张便利贴，再踮着脚溜走。他醒来发现的那一段在 motion/office-discover.ts。
  *
@@ -20,7 +20,7 @@ import { headOf, pose, turnToVisitor, type OfficeDirector, type OfficeVisit } fr
  * 两个人对视一眼，同事讪讪地溜走；干到哪儿算哪儿，没归位的东西留在那儿，等他自己收拾。
  */
 
-const { dev } = COLLEAGUES;
+const { phones } = COLLEAGUES;
 
 /** 他睡踏实了（秒），人才敢来。 */
 const SOUND_ASLEEP = 10;
@@ -34,14 +34,14 @@ export function nightshiftVisit(scene: OfficeScene): OfficeVisit {
   let last = Number.NEGATIVE_INFINITY;
   return {
     name: "nightshift",
-    // 他睡着就行；还醒着（从控制台点的）就得叫得动他，先趴下睡。桌上堆着文件的话，键盘没地方放。
+    // 他睡着就行；还醒着（从控制台点的）就得叫得动他，先趴下睡。桌上堆着工单的话，键盘没地方放。
     possible: ({ cue, stage }) => stage.screen !== null && !scene.outing && !scene.surprise && !scene.pile && (work.asleep || cue.available),
     due: () => work.slept > SOUND_ASLEEP && viewer.idle > AWAY && !work.done && scene.time - last > APART,
     prompt: true,
     begin(director) {
       last = scene.time;
       const unseen = viewer.idle > AWAY;
-      director.enter(-1, dev.id, (ctx) => new NightShift(ctx, director, unseen).run(), { ...dev, retort: "shh…" });
+      director.enter(-1, phones.id, (ctx) => new NightShift(ctx, director, unseen).run(), { ...phones, retort: "shh…" });
     },
   };
 }

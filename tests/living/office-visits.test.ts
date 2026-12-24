@@ -4,7 +4,7 @@ import { distanceToPolyline } from "../../src/living/core/math";
 import { officeVisits } from "../../src/living/cast/office-visits";
 import { wallClock } from "../../src/living/cast/office/hours";
 import { Mug } from "../../src/living/scene/desk-items";
-import { Briefcase, Files, Laptop, PaperPlane, Popper } from "../../src/living/scene/guest-props";
+import { Briefcase, Files, Kernel, Laptop, PaperPlane, Popper, SPILT_POPCORN } from "../../src/living/scene/guest-props";
 import { OFFICE_FRONT_FLOOR_Y, OfficeScene } from "../../src/living/scene/office-scene";
 import type { Prop } from "../../src/living/scene/props";
 import type { ScreenBounds } from "../../src/living/scene/stage";
@@ -88,7 +88,7 @@ describe("visits at the office: every scene plays to the end", () => {
         expect(cues.has(w.brain.runner.name ?? ""), `${where}: the host finished`).toBe(false);
         expect(belongings(w), where).toEqual([]);
         expect(w.scene.outing, where).toBe(false);
-        expect(w.scene.work.slacking, where).toBe(false);
+        expect(w.scene.work.film, where).toBeNull();
       }
     }, 60_000);
   });
@@ -176,25 +176,61 @@ describe("visits at the office: what happens in each scene", () => {
     expect(closest).toBeLessThan(8);
   }, 60_000);
 
-  it("boss: slacking until the footsteps come close, typing hard while the boss is watching", () => {
+  it("film: he hides it when he hears steps, but the friend brought popcorn: one for each of them, then a fright and it is everywhere", () => {
     const w = ready(5, screen);
-    let slacked = false;
-    let caught = false;
-    let there = 0;
+    const story: string[] = [];
+    const tell = (what: string): void => {
+      if (story[story.length - 1] !== what) story.push(what);
+    };
     let clacks = 0;
-    play(w, "boss", ([boss]) => {
-      const { slacking } = w.scene.work;
-      if (slacking) slacked = true;
-      if (Math.abs(boss.motor.root.x - 50) < 6 && boss.runner.name === "boss") {
-        there += DT;
-        if (slacking) caught = true;
+    let spilt = 0;
+    let kernel: Kernel | null = null;
+    /** 每一颗飞完的时候，离谁的嘴最近、有多近。 */
+    const bites: Array<{ who: string; off: number }> = [];
+    play(w, "film", ([friend]) => {
+      const { film } = w.scene.work;
+      const beside = Math.abs(friend.motor.root.x - 50) < 6;
+      if (film) tell(beside ? `${film} together` : `${film} alone`);
+      else if (story.length > 0 && w.brain.state === "slack") {
+        tell("typing");
         clacks = Math.max(clacks, w.scene.pops.items.length);
       }
+      const now = (w.scene.allProps().find((p) => p instanceof Kernel) as Kernel | undefined) ?? null;
+      if (kernel && !now) {
+        const last = kernel;
+        const near = [w.host, friend].map((who) => {
+          const { upperLip, mouth } = who.motor.geometry.head;
+          return { who: who === friend ? "friend" : "host", off: distanceToPolyline(last.pos, [upperLip, mouth]) };
+        });
+        bites.push(near[0].off < near[1].off ? near[0] : near[1]);
+      }
+      kernel = now;
+      spilt = Math.max(spilt, w.effects.litter.filter((item) => SPILT_POPCORN.includes(item.spec)).length);
     });
-    expect(slacked).toBe(true);
-    expect(caught, "the film is off before the boss can see it").toBe(false);
-    expect(there).toBeGreaterThan(2);
+    expect(story).toEqual(["easy alone", "typing", "easy together", "tense together", "easy together"]);
     expect(clacks, "clack clack").toBeGreaterThan(1);
+    expect(bites.map((b) => b.who)).toEqual(["friend", "host"]);
+    for (const bite of bites) expect(bite.off, "right between the lips").toBeLessThan(2);
+    expect(spilt).toBeGreaterThan(9);
+  }, 60_000);
+
+  it("film: dragged away while a kernel is in the air, the friend keeps the tub and the kernel drops to the floor", () => {
+    const w = ready(5, screen);
+    expect(w.director.stageVisit("film")).toBe(true);
+    const [friend] = w.director.visitors;
+    const kernel = (): Prop | undefined => w.scene.allProps().find((p) => p instanceof Kernel);
+    for (let t = 0; t < 40 && !kernel(); t += DT) w.step(DT);
+    expect(kernel()).toBeDefined();
+    w.director.grabbed(friend, { ...friend.motor.geometry.head.top });
+    w.step(DT);
+    expect(kernel()).toBeUndefined();
+    expect(w.effects.litter.some((item) => SPILT_POPCORN.includes(item.spec))).toBe(true);
+    expect(w.scene.allProps().some((p) => p.spec.id === "popcorn" && p.heldBy(friend.motor))).toBe(true);
+    w.step(0.5);
+    expect(w.scene.work.film, "he is not watching on his own").toBeNull();
+    w.director.released(friend);
+    for (let t = 0; t < 30 && w.director.busy; t += 0.1) w.step(0.1);
+    expect(belongings(w)).toEqual([]);
   }, 60_000);
 
   it.each([PLACES[0], PLACES[2]])("lunch from the $place: the plane hits his head, lands in his hand, and both walk off", ({ screen: s }) => {
@@ -268,7 +304,9 @@ describe("visits at the office: what happens in each scene", () => {
     expect(w.director.busy, "nothing to celebrate yet").toBe(false);
     w.scene.work.ship();
     w.step(3);
-    expect(w.director.visitors.map((v) => v.id.split("-")[0]).sort()).toEqual(["buddy", "dev", "intern"]);
+    const names = w.director.visitors.map((v) => v.id.split("-")[0]);
+    expect(names).toHaveLength(3);
+    expect(names).toEqual(expect.arrayContaining(["tie", "phones"]));
     const poppers = new Set<Prop>();
     let cheered = false;
     let paper = 0;
@@ -286,6 +324,16 @@ describe("visits at the office: what happens in each scene", () => {
     w.step(30);
     expect(w.director.busy).toBe(false);
   }, 60_000);
+
+  it("party: everybody gets to come, one time or another", () => {
+    const came = new Set<string>();
+    for (let seed = 1; seed <= 8; seed += 1) {
+      const w = ready(seed, screen);
+      expect(w.director.stageVisit("party")).toBe(true);
+      for (const v of w.director.visitors) came.add(v.id.split("-")[0]);
+    }
+    expect([...came].sort()).toEqual(["badge", "beanie", "phones", "sprout", "tie"]);
+  });
 });
 
 describe("visits at the office: who comes when", () => {

@@ -8,7 +8,7 @@ import { PaperPlane, type FlightPose } from "../../scene/guest-props";
 import type { OfficeScene } from "../../scene/office-scene";
 import { COLLEAGUES } from "../colleagues";
 import { arrive, giveUp, keepSpot, watch } from "../duet";
-import { bounce, FRONT_X, headOf, receiving, roomySide, take, type OfficeDirector, type OfficeVisit } from "./common";
+import { bounce, crash, FRONT_X, headOf, receiving, roomySide, take, type OfficeDirector, type OfficeVisit } from "./common";
 import { hourIn } from "./hours";
 
 /**
@@ -19,7 +19,7 @@ import { hourIn } from "./hours";
  * 打中的时候他腾不出手（刚好被拎起来了），飞机就掉在地上。
  */
 
-const { buddy } = COLLEAGUES;
+const { tie } = COLLEAGUES;
 /** 站多远扔（世界单位，离他坐的地方）；左边、右边（要越过整张桌子）不一样。地方不够就站近点，近过 MIN_THROW 就不演。 */
 const THROW_FROM = { left: 172, right: 200 } as const;
 const MIN_THROW = 100;
@@ -79,7 +79,7 @@ export function lunchVisit(scene: OfficeScene): OfficeVisit {
     begin(director) {
       last = scene.time;
       const side = roomySide(scene);
-      director.enter(side, buddy.id, (ctx) => invite(ctx, director, side), buddy);
+      director.enter(side, tie.id, (ctx) => invite(ctx, director, side), tie);
     },
   };
 }
@@ -194,13 +194,6 @@ function tangent(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): number {
   const a = bezier(p0, p1, p2, p3, s - 0.01);
   const b = bezier(p0, p1, p2, p3, s + 0.01);
   return Math.atan2(b.y - a.y, b.x - a.x);
-}
-
-/** 没人接、扔掉了：飘下来躺在地上。 */
-function crash(ctx: OfficeContext, plane: PaperPlane, vel: Vec2): void {
-  plane.land();
-  ctx.stage.remove(plane);
-  ctx.effects.spawnLitter(PaperPlane.dropped, plane.pos, vel);
 }
 
 // ---------------------------------------------------------------------------

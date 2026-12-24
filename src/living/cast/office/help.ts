@@ -9,9 +9,9 @@ import { COLLEAGUES } from "../colleagues";
 import { arrive, duet, giveUp } from "../duet";
 import { behindX, bounce, headOf, receiving, turnBack, turnToVisitor, type OfficeDirector, type OfficeVisit } from "./common";
 
-/** 抱着笔记本来求助：实习生的屏幕一片红，端到他跟前；他转过来敲几下，绿了。 */
+/** 抱着笔记本来求助：挂工牌的那位屏幕一片红，端到他跟前；他转过来敲几下，绿了。 */
 
-const { intern } = COLLEAGUES;
+const { badge } = COLLEAGUES;
 /** 抱在怀里走，和端到他跟前（右手在哪儿，身体局部）。 */
 const HUG: Vec2 = { x: 41, y: -27 };
 const PRESENT: Vec2 = { x: 52, y: -44 };
@@ -21,7 +21,7 @@ export function helpVisit(scene: OfficeScene): OfficeVisit {
     name: "help",
     possible: receiving,
     due: () => true,
-    begin: (director) => void director.enter(-1, intern.id, (ctx) => askForHelp(ctx, director, () => behindX(scene, intern.scale)), intern),
+    begin: (director) => void director.enter(-1, badge.id, (ctx) => askForHelp(ctx, director, () => behindX(scene, badge.scale)), badge),
   };
 }
 
@@ -119,7 +119,7 @@ function* fixIt(host: OfficeContext, guest: OfficeContext, laptop: Laptop, desk:
     motor.releaseHand("R");
     yield 0.35;
     lib.expr(host, "smug");
-    // 得意的那两颗闪光正好在实习生的气泡后面，只会露出个尖：不要了。
+    // 得意的那两颗闪光正好在来人的气泡后面，只会露出个尖：不要了。
     motor.setMark("sparkle", 0);
     motor.lookAt(headOf(guest)());
     speech.say({ text: "easy~" }, 1.7);

@@ -15,7 +15,7 @@ import { FRONT_X, headOf, nod, pickUp, receiving, take, type OfficeDirector, typ
  * - 他杯子里还有：同事端着自己那只画星星的杯子，来碰个杯，各喝一口。
  */
 
-const { buddy } = COLLEAGUES;
+const { tie } = COLLEAGUES;
 
 /** 他没得喝了。 */
 const dry = (scene: OfficeScene): boolean => scene.mug.gone || scene.mug.empty;
@@ -36,7 +36,7 @@ export function coffeeVisit(scene: OfficeScene): OfficeVisit {
     possible: receiving,
     due: () => dry(scene),
     weight: () => 2.6,
-    begin: (director) => void director.enter(1, buddy.id, (ctx) => bringCoffee(ctx, director), buddy),
+    begin: (director) => void director.enter(1, tie.id, (ctx) => bringCoffee(ctx, director), tie),
   };
 }
 
@@ -169,7 +169,7 @@ export function cheersVisit(scene: OfficeScene): OfficeVisit {
     // 空杯子碰什么杯：那时候来的是送咖啡的。
     possible: (director) => receiving(director) && !dry(scene),
     due: () => true,
-    begin: (director) => void director.enter(1, buddy.id, (ctx) => cheers(ctx, director), buddy),
+    begin: (director) => void director.enter(1, tie.id, (ctx) => cheers(ctx, director), tie),
   };
 }
 

@@ -11,7 +11,7 @@ import { behindX, headOf, receiving, turnBack, turnToVisitor, type OfficeDirecto
 /** 路过击掌：同事从他身后走过来，手一举“high five!”；他连人带椅转过来，啪地一下，同事接着往前走，从另一边出去。 */
 
 /** 谁会路过来这么一下。 */
-const PASSERS: readonly Colleague[] = [COLLEAGUES.buddy, COLLEAGUES.dev, COLLEAGUES.pm];
+const PASSERS: readonly Colleague[] = [COLLEAGUES.tie, COLLEAGUES.phones, COLLEAGUES.sprout, COLLEAGUES.beanie];
 /** 举着手等的样子（身体局部）；拍过去时从两个人肩膀中间抬高这么多的地方碰上。 */
 const WIND_UP: Vec2 = { x: 37, y: -76 };
 const PALM_LIFT = 13;

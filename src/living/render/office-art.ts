@@ -24,18 +24,21 @@ import bubblesUrl from "../../../assets/office/office_bubbles.png";
 import typingUrl from "../../../assets/office/typing_words.png";
 import mugStarUrl from "../../../assets/office/mug_star.png";
 import tieRedUrl from "../../../assets/office/wear_tie_red.png";
-import tieNavyUrl from "../../../assets/office/wear_tie_navy.png";
 import headphonesUrl from "../../../assets/office/wear_headphones.png";
 import badgeUrl from "../../../assets/office/wear_badge.png";
 import lanyardUrl from "../../../assets/office/wear_lanyard.png";
-import moustacheUrl from "../../../assets/office/wear_moustache.png";
-import comboverUrl from "../../../assets/office/wear_combover.png";
-import bowUrl from "../../../assets/office/wear_bow.png";
+import sproutUrl from "../../../assets/office/wear_sprout.png";
+import beanieUrl from "../../../assets/office/wear_beanie.png";
+import pompomUrl from "../../../assets/office/wear_pompom.png";
 import laptopUrl from "../../../assets/office/guest_laptop.png";
 import filesUrl from "../../../assets/office/guest_files.png";
 import planeUrl from "../../../assets/office/guest_plane.png";
 import popperUrl from "../../../assets/office/guest_popper.png";
 import bagUrl from "../../../assets/office/guest_bag.png";
+import tubUrl from "../../../assets/office/guest_popcorn.png";
+import popcorn1Url from "../../../assets/office/popcorn_1.png";
+import popcorn2Url from "../../../assets/office/popcorn_2.png";
+import popcorn3Url from "../../../assets/office/popcorn_3.png";
 import monitorFrontUrl from "../../../assets/office/monitor_front.png";
 import coatArmUrl from "../../../assets/office/coat_arm.png";
 import coatBackUrl from "../../../assets/office/coat_back.png";
@@ -138,18 +141,21 @@ export const OFFICE_SPRITES: Readonly<Record<string, string>> = {
   officeMugStar: mugStarUrl,
   visitorBubbles: visitorBubblesUrl,
   wearTieRed: tieRedUrl,
-  wearTieNavy: tieNavyUrl,
   wearHeadphones: headphonesUrl,
   wearBadge: badgeUrl,
   wearLanyard: lanyardUrl,
-  wearMoustache: moustacheUrl,
-  wearCombover: comboverUrl,
-  wearBow: bowUrl,
+  wearSprout: sproutUrl,
+  wearBeanie: beanieUrl,
+  wearPompom: pompomUrl,
   guestLaptop: laptopUrl,
   guestFiles: filesUrl,
   guestPlane: planeUrl,
   guestPopper: popperUrl,
   guestBag: bagUrl,
+  guestPopcorn: tubUrl,
+  popcorn1: popcorn1Url,
+  popcorn2: popcorn2Url,
+  popcorn3: popcorn3Url,
   officeMonitorFront: monitorFrontUrl,
   coatArm: coatArmUrl,
   coatBack: coatBackUrl,

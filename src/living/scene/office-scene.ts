@@ -219,7 +219,7 @@ export class OfficeScene implements Stage {
   /** 他的杯子。同事送来一杯新的，就换成那一只（{@link adoptMug}）。 */
   mug = new Mug();
   readonly glasses = new Glasses();
-  /** 同事撂在桌上的那摞文件：在这儿一直摆到他交掉下一张工单。没有是 null。 */
+  /** 同事撂在桌上的那一摞工单：在这儿一直摆到他交掉手头这张。没有是 null。 */
   pile: Files | null = null;
   /** 会被拿起来的东西：杯子、眼镜，还有来串门的同事带来的（{@link bring}）。 */
   private readonly items: Prop[] = [this.mug, this.glasses];
@@ -431,12 +431,12 @@ export class OfficeScene implements Stage {
     return this.items.find((item): item is Mug => item instanceof Mug && item !== this.mug && this.onDesk(item));
   }
 
-  /** 椅子滑回家的位置，走出去的那一趟作废，睡着的醒过来，摸着鱼的切回代码，滑下来的眼镜归位。 */
+  /** 椅子滑回家的位置，走出去的那一趟作废，睡着的醒过来，放着的片子切回代码，滑下来的眼镜归位。 */
   resetAfterAction(): void {
     this.chairRoll = 0;
     this.outing = false;
     this.work.asleep = false;
-    this.work.slack(false);
+    this.work.play(null);
     this.glasses.slipGoal = 0;
   }
 

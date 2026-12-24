@@ -175,7 +175,7 @@ describe("visits at the office survive random interruptions", () => {
       const spare = scene.onDesk(scene.mug) ? undefined : scene.spareMug;
       const extra = scene.allProps().filter((p) => p !== scene.mug && p !== scene.glasses && p !== scene.pile && p !== spare);
       expect(extra.map((p) => p.spec.id), after).toEqual([]);
-      expect(scene.work.slacking, after).toBe(false);
+      expect(scene.work.film, after).toBeNull();
     }
     expect(interruptions).toBeGreaterThan(TRIALS * 3);
   }, 240_000);

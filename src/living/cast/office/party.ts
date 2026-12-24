@@ -1,5 +1,6 @@
 import { SPRING } from "../../core/dynamics";
 import type { Vec2 } from "../../core/math";
+import type { Rng } from "../../core/random";
 import type { BubbleText } from "../../scene/bubble-art";
 import * as lib from "../../motion/action-library";
 import { until, type Script } from "../../motion/actions";
@@ -59,7 +60,7 @@ export function partyVisit(scene: OfficeScene): OfficeVisit {
     begin(director) {
       drawn.ticket = work.shipped;
       drawn.coming = false;
-      const guests = guestList(scene);
+      const guests = guestList(scene, director.rng);
       const party: Party = { expected: guests.length, arrived: 0, since: Number.POSITIVE_INFINITY, cheered: false };
       guests.forEach((guest, i) => {
         director.enter(guest.from, guest.who.id, (ctx) => celebrate(ctx, director, guest, party, i), guest.who);
@@ -68,19 +69,21 @@ export function partyVisit(scene: OfficeScene): OfficeVisit {
   };
 }
 
-/** 谁站哪儿：红领带从右边来站在桌前，戴耳机的从左边来站在他身后；地方大的那一边再多来一个。 */
-function guestList(scene: OfficeScene): Guest[] {
-  const { buddy, dev, intern } = COLLEAGUES;
-  const behind = (): number => behindX(scene, dev.scale);
+/** 谁站哪儿：红领带从右边来站在桌前，戴耳机的从左边来站在他身后；地方大的那一边再多来一个，其余几位里谁有空谁来。 */
+function guestList(scene: OfficeScene, rng: Rng): Guest[] {
+  const { tie, phones, badge, sprout, beanie } = COLLEAGUES;
+  const behind = (): number => behindX(scene, phones.scale);
   const guests: Guest[] = [
-    { who: buddy, from: 1, spot: () => FRONT_X, line: "yay!" },
-    { who: dev, from: -1, spot: behind, line: "WOW!!" },
+    { who: tie, from: 1, spot: () => FRONT_X, line: "yay!" },
+    { who: phones, from: -1, spot: behind, line: "WOW!!" },
   ];
   const side = roomySide(scene);
   const extra = (): number => (side < 0 ? behind() - APART : FRONT_X + APART);
   const b = scene.bounds();
   const x = extra();
-  if (x - HALF_BODY > b.left && x + HALF_BODY < b.right) guests.push({ who: intern, from: side, spot: extra, line: "yay!" });
+  const third: Colleague = rng.pick([badge, sprout, beanie]);
+  const half = HALF_BODY * third.scale;
+  if (x - half > b.left && x + half < b.right) guests.push({ who: third, from: side, spot: extra, line: "yay!" });
   return guests;
 }
 

@@ -5,7 +5,7 @@ import { DESK, deskSpot, pj } from "./office-set";
 import { Prop, type PropSpec } from "./props";
 
 /**
- * 同事来串门时带的东西：抱着的笔记本、一摞文件、纸飞机、礼炮、公文包（端来的咖啡是另一只杯子，见 ./desk-items.ts）。
+ * 同事来串门时带的东西：抱着的笔记本、一摞工单、纸飞机、一桶爆米花、礼炮、公文包（端来的咖啡是另一只杯子，见 ./desk-items.ts）。
  *
  * 都是 {@link Prop}：拿在手里时握点永远等于手的末端。出场时由戏里的脚本放进场景（OfficeScene.bring），
  * 跟着人走出画面就从场景里拿掉（OfficeScene.carriedOff）。贴图是 assets/office/guest_*.png，画法在 render/office-painter.ts。
@@ -56,7 +56,7 @@ export const LAPTOP_SCREEN: readonly Vec2[] = [
   { x: 49.6, y: 160.5 },
 ];
 
-/** 实习生抱来的笔记本：掀着盖，屏幕朝着对面的人。报错是红的，改好了变绿。 */
+/** 抱来求助的笔记本：掀着盖，屏幕朝着对面的人。报错是红的，改好了变绿。 */
 export class Laptop extends Prop {
   /** 改好了。 */
   fixed = false;
@@ -87,14 +87,14 @@ export class Laptop extends Prop {
 }
 
 // ---------------------------------------------------------------------------
-// 一摞文件
+// 一摞工单
 // ---------------------------------------------------------------------------
 
-/** 桌上撂文件的地方：显示器前面、杯子右边（杯柄让开一点）。 */
+/** 桌上撂工单的地方：显示器前面、杯子右边（杯柄让开一点）。 */
 const PILE_AT = deskSpot(68.5, 12);
 const FILES_BASE: Vec2 = { x: 83.4, y: 124.2 };
 
-/** 产品经理抱来的一摞文件，“咚”地撂在桌上；下次交工单时一把扬了。 */
+/** 实习生抱来的一摞工单，“咚”地撂在桌上；他下次交工单时一把扬了。 */
 export class Files extends Prop {
   constructor() {
     super(
@@ -120,32 +120,21 @@ export class Files extends Prop {
 }
 
 // ---------------------------------------------------------------------------
-// 纸飞机
+// 会飞的：纸飞机、爆米花
 // ---------------------------------------------------------------------------
 
-/** 飞在半空的一刻：握点在哪儿、机头朝哪儿（世界方向，弧度）；撞上东西翻着跟头的，再转过去多少（`tumble`）。 */
+/** 飞在半空的一刻：握点在哪儿、前方朝哪儿（世界方向，弧度，缺省朝右）；翻着跟头的，再转过去多少（`tumble`）。 */
 export interface FlightPose {
   at: Vec2;
-  heading: number;
+  heading?: number;
   tumble?: number;
 }
 
-/** 传话的纸飞机：机头在图里朝右。扔出去以后照给定的航线飞，飞完停在最后那一点。 */
-export class PaperPlane extends Prop {
+/** 扔得出去的东西（图里前方朝右）：照给定的航线飞，飞完停在最后那一点。 */
+export abstract class Flyer extends Prop {
+  /** 没人接，掉在地上的样子（scene/effects.ts 的小东西：掉下去，躺一会儿淡掉）。 */
+  abstract readonly dropped: LitterSpec;
   private flight: { path: (t: number) => FlightPose; t: number; duration: number } | null = null;
-
-  constructor() {
-    super(
-      specOf({
-        id: "plane",
-        sprite: "guestPlane",
-        size: { x: 190, y: 105 },
-        grip: { x: 74, y: 62 },
-        holdAim: -0.25,
-        points: { tip: { x: 184, y: 60 }, center: { x: 90, y: 56 } },
-      }),
-    );
-  }
 
   get flying(): boolean {
     return this.flight !== null;
@@ -174,17 +163,78 @@ export class PaperPlane extends Prop {
       return;
     }
     flight.t = Math.min(1, flight.t + dt / flight.duration);
-    const { at, heading, tumble = 0 } = flight.path(flight.t);
-    // 往左飞就把贴图左右翻过来：机身总是正着的。
+    const { at, heading = 0, tumble = 0 } = flight.path(flight.t);
+    // 往左飞就把贴图左右翻过来：总是正着的，不会肚皮朝天。
     const left = Math.cos(heading) < 0;
     this.fx = left ? -1 : 1;
     this.pin(at, (left ? heading - Math.PI : heading) + tumble);
     this.rest = { ...at };
     if (flight.t >= 1) this.flight = null;
   }
+}
 
-  /** 掉在地上的样子（scene/effects.ts 的小东西：飘下去，躺一会儿淡掉）。 */
-  static readonly dropped: LitterSpec = { sprite: "guestPlane", kind: "sheet", w: 19, h: 10.5, lies: 0.55, weight: 0 };
+/** 传话的纸飞机。 */
+export class PaperPlane extends Flyer {
+  readonly dropped: LitterSpec = { sprite: "guestPlane", kind: "sheet", w: 19, h: 10.5, lies: 0.55, weight: 0 };
+
+  constructor() {
+    super(
+      specOf({
+        id: "plane",
+        sprite: "guestPlane",
+        size: { x: 190, y: 105 },
+        grip: { x: 74, y: 62 },
+        holdAim: -0.25,
+        points: { tip: { x: 184, y: 60 }, center: { x: 90, y: 56 } },
+      }),
+    );
+  }
+}
+
+/** 一桶爆米花：两只手抱着，往上一颠就蹦出来一颗。 */
+export class Popcorn extends Prop {
+  constructor() {
+    super(
+      specOf({
+        id: "popcorn",
+        sprite: "guestPopcorn",
+        size: { x: 168, y: 244 },
+        grip: { x: 116, y: 186 },
+        support: { x: 44, y: 206 },
+        // top：堆得最高的那几颗。
+        points: { top: { x: 84, y: 30 } },
+      }),
+    );
+  }
+}
+
+/** 一颗爆米花的几种样子（贴图和它的像素尺寸）。 */
+const KERNELS: ReadonlyArray<readonly [sprite: string, w: number, h: number]> = [
+  ["popcorn1", 60, 50],
+  ["popcorn2", 51, 54],
+  ["popcorn3", 48, 58],
+];
+
+/** 撒在地上的爆米花：和纸团一样弹几下、滚一滚。 */
+export const SPILT_POPCORN: readonly LitterSpec[] = KERNELS.map(([sprite, w, h]) => ({
+  sprite,
+  kind: "ball",
+  w: w * ART_SCALE,
+  h: h * ART_SCALE,
+  lies: 0.9,
+  weight: 1,
+}));
+
+/** 抛出来的一颗爆米花。`look`：长哪个样子（0–1，随机给一个）。 */
+export class Kernel extends Flyer {
+  readonly dropped: LitterSpec;
+
+  constructor(look: number) {
+    const i = Math.min(KERNELS.length - 1, Math.floor(look * KERNELS.length));
+    const [sprite, w, h] = KERNELS[i];
+    super(specOf({ id: "kernel", sprite, size: { x: w, y: h }, grip: { x: w / 2, y: h / 2 } }));
+    this.dropped = SPILT_POPCORN[i];
+  }
 }
 
 // ---------------------------------------------------------------------------

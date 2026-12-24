@@ -8,10 +8,13 @@ import { COLLEAGUES } from "../colleagues";
 import { arrive, duet, giveUp, watch } from "../duet";
 import { FRONT_X, headOf, receiving, type OfficeDirector, type OfficeVisit } from "./common";
 
-/** 抱来一摞文件：“one more…”，咚地撂在桌上，手头的工单又长了一截。那摞文件一直摆到他交掉工单，一把扬了。 */
+/**
+ * 交工单：头顶小苗的实习生把大家求助的工单抱过来，“one more…”，咚地撂在桌上，他手头的活又长了一截。
+ * 那一摞一直摆到他交掉手头这张，一把扬了。
+ */
 
-const { pm } = COLLEAGUES;
-/** 站在桌子右边，伸手正好把文件搁到显示器前面。 */
+const { sprout } = COLLEAGUES;
+/** 站在桌子右边，伸手正好把工单搁到显示器前面。 */
 const DROP_X = FRONT_X + 16;
 /** 抱在怀里走（右手在哪儿，身体局部）。 */
 const HUG = { x: 41, y: -26 };
@@ -26,7 +29,7 @@ export function filesVisit(scene: OfficeScene): OfficeVisit {
     possible: (director) => receiving(director) && scene.pile === null,
     due: () => true,
     weight: () => 0.9,
-    begin: (director) => void director.enter(1, pm.id, (ctx) => dropFiles(ctx, director), pm),
+    begin: (director) => void director.enter(1, sprout.id, (ctx) => dropFiles(ctx, director), sprout),
   };
 }
 
@@ -61,7 +64,7 @@ function* dropFiles(ctx: OfficeContext, director: OfficeDirector): Script {
         motor.clearOverrides();
         files.landOnDesk();
         files.detach();
-        // 一撒手就是他的了（下一刻她被拎走了也一样）。
+        // 一撒手就是他的了（下一刻来人被拎走了也一样）。
         stage.pile = files;
         stage.work.pileOn(Math.round(rng.range(MORE_LINES[0], MORE_LINES[1])));
         motor.releaseHand("L");
