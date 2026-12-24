@@ -168,6 +168,8 @@ const BREATH = 0.013;
 const BREATH_PERIOD = 3.4;
 /** 弯腰角变一弧度，下巴大约降多少（世界单位）：只是起算的估计，解的时候按实际的修正。 */
 const HEAD_DROP = 45;
+/** 不枕了以后，头往上抬到离那东西这么高就算离开了。 */
+const PILLOW_CLEAR = 3;
 
 export class CharacterMotor {
   readonly pose: Pose;
@@ -219,8 +221,11 @@ export class CharacterMotor {
   private readonly seatSlide = new Dyn2(SPRING.roll, { x: 0, y: 0 });
   /** 手指要朝的方向（身体局部，见 {@link aimFingers}）。 */
   private readonly fingerAim: Record<Side, number> = { L: 0, R: 0 };
-  /** 头枕着的东西（见 {@link restHead}）：这一刻多高、碰着没有、弯腰角每变一弧度头降多少。null = 没枕着。 */
-  private pillow: { height: () => number; touching: boolean; drop: number } | null = null;
+  /**
+   * 头枕着的东西（见 {@link restHead}）：这一刻多高、碰着没有、弯腰角每变一弧度头降多少。null = 没枕着。
+   * `leaving`：不枕了，可头还没抬起来。那东西照样是实的：趴着（或者正往下趴）被戳一下，身子一压，下巴也陷不进去。
+   */
+  private pillow: { height: () => number; touching: boolean; drop: number; leaving: boolean } | null = null;
   private breathPhase = 0;
   /** 跳上/跳下凳子的弧线（跳的过程中脚悬空）。 */
   private hop: { from: Vec2; to: Vec2; t: number; duration: number; height: number; onto: "seat" | "floor" } | null = null;
@@ -319,7 +324,7 @@ export class CharacterMotor {
     for (const key of Object.keys(this.overrides) as Channel[]) delete this.overrides[key];
     for (const key of Object.keys(this.bias) as Channel[]) delete this.bias[key];
     for (const key of Object.keys(this.markOverrides) as MarkId[]) delete this.markOverrides[key];
-    this.pillow = null;
+    this.restHead(null);
   }
 
   /** 冲量：落地、被戳、惊吓都只是给弹簧一个速度，回稳交给动力学。 */
@@ -454,12 +459,13 @@ export class CharacterMotor {
    * 弯腰角都跟着让，头一直贴着它。null 取消（{@link clearOverrides} 也会取消）。
    */
   restHead(height: (() => number) | null): void {
-    this.pillow = height === null ? null : { height, touching: false, drop: HEAD_DROP * this.mirror * this.scale };
+    if (height !== null) this.pillow = { height, touching: false, drop: HEAD_DROP * this.mirror * this.scale, leaving: false };
+    else if (this.pillow) this.pillow.leaving = true;
   }
 
   /** 头已经枕在 {@link restHead} 说的东西上了。 */
   get headResting(): boolean {
-    return this.pillow?.touching ?? false;
+    return this.pillow !== null && this.pillow.touching && !this.pillow.leaving;
   }
 
   // ------------------------------------------------------------------
@@ -1317,6 +1323,7 @@ export class CharacterMotor {
     for (const side of SIDES) p.fingerAngle[side] = Math.atan2(Math.sin(this.fingerAim[side]), Math.cos(this.fingerAim[side]) * this.mirror) + this.rot;
     p.hands = { L: this.hands.L.value, R: this.hands.R.value };
     if (this.pillow && this.seat) this.leanOnPillow(this.pillow);
+    else if (this.pillow?.leaving) this.pillow = null;
     p.lean = c.lean.y;
     this.geometry = solveCharacter(p, this.deformer);
   }
@@ -1325,11 +1332,12 @@ export class CharacterMotor {
    * 头碰着枕着的东西就不能再往前弯：按这一刻的压扁和歪头，把弯腰角解到下巴正好碰着为止
    * （割线法，一两步就到；没碰着只算一次）。弹簧停在接触的地方、往下的速度清零：是落在上面，不是陷进去再弹出来。
    */
-  private leanOnPillow(pillow: { height: () => number; touching: boolean; drop: number }): void {
+  private leanOnPillow(pillow: NonNullable<CharacterMotor["pillow"]>): void {
     const { lean } = this.ch;
     const y = pillow.height();
     let over = this.headLow(lean.y) - y;
     pillow.touching = over > -0.3;
+    if (pillow.leaving && over < -PILLOW_CLEAR * this.scale && lean.v * pillow.drop <= 0) this.pillow = null;
     if (over <= 0) return;
     for (let i = 0; i < 4 && Math.abs(over) > 0.01; i += 1) {
       const next = lean.y - over / pillow.drop;

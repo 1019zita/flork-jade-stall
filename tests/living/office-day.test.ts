@@ -620,6 +620,30 @@ describe("office day: rig additions", () => {
     }
   });
 
+  it("keeps the desk solid until his head has left it: a poke while he slumps or sleeps never presses his chin into it", () => {
+    const y = 142;
+    for (const poked of [0.12, 0.2, 0.28, 0.4, 2]) {
+      const w = atDesk();
+      const { motor } = w;
+      motor.lockFacing(1);
+      motor.lookAt({ x: 190, y: 150 });
+      motor.override("lean", 1.1);
+      motor.restHead(() => y);
+      w.step(poked);
+      // 被戳：动作收尾清掉所有姿势，身子猛地一压。
+      motor.clearOverrides();
+      motor.kick("squash", 3.2);
+      expect(motor.headResting).toBe(false);
+      let deepest = -Infinity;
+      w.step(1.5, () => (deepest = Math.max(deepest, chin(w) - motor.geometry.lineWidth / 2 - y)));
+      expect(deepest, `poked after ${poked} s`).toBeLessThan(0.1);
+      // 头抬起来以后桌面不再拦着他弯腰。
+      motor.override("lean", 1.1);
+      w.step(1);
+      expect(chin(w), `poked after ${poked} s`).toBeGreaterThan(y + 5);
+    }
+  });
+
   it("keeps the arm that reaches behind his head behind him all the way there and back", () => {
     const w = atDesk();
     const { motor } = w;
