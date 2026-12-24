@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { FAILED_NOTE_MS, flipNote, NOTE_DELAY_MS } from "../../src/living/app/side-note";
 import { TapCounter } from "../../src/living/app/tap-counter";
 import { Rng } from "../../src/living/core/random";
 import { RECIPES, RESULT_IDS, RESULTS, type RecipeId, type ResultId } from "../../src/living/jade/catalog";
-import { nextFlowSteps } from "../../src/living/devtools/dev-panel";
+import { nextFlowSteps, sideNoteText } from "../../src/living/devtools/dev-panel";
 import { sampleBranch } from "../../src/living/devtools/jade-gallery";
 import { ActionRunner, type Script } from "../../src/living/motion/actions";
 import { Actor } from "../../src/living/cast/actor";
@@ -37,6 +38,41 @@ describe("control panel: business flow hints", () => {
     expect(nextFlowSteps("windowed")).toEqual(["jadeCut"]);
     expect(nextFlowSteps("cut")).toEqual(["jadeCraft", "jadeCraftAll"]);
     expect(nextFlowSteps("shown")).toEqual(["jadeRestock"]);
+  });
+});
+
+describe("control panel: waiting for the other side", () => {
+  const idle = { askedAt: null, progress: null, failedAt: null };
+
+  it("says nothing when nobody is waiting", () => {
+    expect(flipNote(idle, 5000)).toBeNull();
+  });
+
+  it("stays quiet for a quick turn, so the desktop app (pictures on disk) never flashes the line", () => {
+    expect(flipNote({ ...idle, askedAt: 1000, progress: { done: 3, total: 47 } }, 1000 + NOTE_DELAY_MS - 1)).toBeNull();
+  });
+
+  it("after a moment, shows how many pictures of the other side have come in", () => {
+    const note = flipNote({ ...idle, askedAt: 1000, progress: { done: 23, total: 47 } }, 1000 + NOTE_DELAY_MS + 1);
+    expect(note).toEqual({ kind: "loading", done: 23, total: 47 });
+    expect(sideNoteText(note!)).toBe("那一面还在准备… 23/47");
+  });
+
+  it("before the count is known, still says it is getting ready", () => {
+    const note = flipNote({ ...idle, askedAt: 0 }, 2000);
+    expect(note).toEqual({ kind: "loading", done: 0, total: 0 });
+    expect(sideNoteText(note!)).toBe("那一面还在准备…");
+  });
+
+  it("if the turn failed, says so for a while and then lets it go", () => {
+    const failed = { ...idle, failedAt: 10_000 };
+    expect(flipNote(failed, 10_000 + FAILED_NOTE_MS - 1)).toEqual({ kind: "failed" });
+    expect(sideNoteText({ kind: "failed" })).toBe("没翻过去，再按一次试试");
+    expect(flipNote(failed, 10_000 + FAILED_NOTE_MS)).toBeNull();
+  });
+
+  it("pressing again after a failure shows the waiting line, not the old failure", () => {
+    expect(flipNote({ askedAt: 20_000, progress: { done: 0, total: 47 }, failedAt: 19_000 }, 21_000)).toEqual({ kind: "loading", done: 0, total: 47 });
   });
 });
 

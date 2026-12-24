@@ -63,6 +63,19 @@ export interface VisitingHooks {
   whyNot: string;
 }
 
+/**
+ * 翻面按钮旁边的一行小字：另一面还没搭好（网页版头一回翻，要先把那一面的图下载下来），或者没翻过去。
+ * 桌面版图都在本地，一眨眼就搭好，什么都不说。
+ */
+export type SideNote =
+  | { readonly kind: "loading"; readonly done: number; readonly total: number }
+  | { readonly kind: "failed" };
+
+export function sideNoteText(note: SideNote): string {
+  if (note.kind === "failed") return "没翻过去，再按一次试试";
+  return note.total > 0 ? `那一面还在准备… ${note.done}/${note.total}` : "那一面还在准备…";
+}
+
 /** 翻面：它有哪几面、现在是哪一面。 */
 export interface SidesHooks {
   /** 每一面：按钮上的字，鼠标停上去的说明。 */
@@ -70,6 +83,8 @@ export interface SidesHooks {
   /** 朝着你的是哪一面（正在翻的时候是要翻到的那一面）。 */
   current(): string;
   turnTo(id: string): void;
+  /** 按钮旁边要说的话（null = 不用说）。 */
+  note(): SideNote | null;
 }
 
 export interface PanelHooks {
@@ -161,6 +176,7 @@ export class ControlPanel {
   private readonly toggleButtons: Array<{ button: HTMLButtonElement; toggle: PanelToggle }> = [];
   private readonly paceButtons: Array<{ button: HTMLButtonElement; id: string }> = [];
   private readonly sideButtons: Array<{ button: HTMLButtonElement; id: string }> = [];
+  private readonly sideNote: HTMLElement;
   /** 营业页（形态有营业流程时才有）。 */
   private readonly business: BusinessPage | null;
 
@@ -313,6 +329,9 @@ export class ControlPanel {
       sides.appendChild(b);
     }
     footer.appendChild(sides);
+    this.sideNote = el("span", "note");
+    this.sideNote.setAttribute("aria-live", "polite");
+    footer.appendChild(this.sideNote);
     root.appendChild(footer);
 
     // 记住的是人点过的那一页：这一面没有那一页（工位没有营业页）就先看别的，不忘掉。
@@ -358,7 +377,15 @@ export class ControlPanel {
     if (this.root.hidden) return;
     this.autoButton.classList.toggle("on", this.hooks.autonomy.get());
     const side = this.hooks.sides.current();
-    for (const { button: b, id } of this.sideButtons) b.classList.toggle("on", id === side);
+    const note = this.hooks.sides.note();
+    for (const { button: b, id } of this.sideButtons) {
+      b.classList.toggle("on", id === side);
+      // 按下去了、还在等那一面：按钮一闪一闪，免得人以为没按上。
+      b.classList.toggle("pending", id === side && note?.kind === "loading");
+    }
+    const noteText = note ? sideNoteText(note) : "";
+    if (this.sideNote.textContent !== noteText) this.sideNote.textContent = noteText;
+    this.sideNote.classList.toggle("failed", note?.kind === "failed");
     const speed = this.hooks.speed.get();
     for (const { button: b, value } of this.speedButtons) b.classList.toggle("on", Math.abs(value - speed) < 1e-6);
     if (this.tab === "settings") {

@@ -24,6 +24,7 @@ import { firstForm, FORM_IDS, FORMS } from "./forms";
 import { FramePacer, pacingEpsilon } from "./frame-pacer";
 import { placePanel } from "./panel-placement";
 import { Session } from "./session";
+import { flipNote } from "./side-note";
 import { TapCounter } from "./tap-counter";
 import { Turntable } from "./turntable";
 
@@ -91,6 +92,11 @@ export class LivingApp {
   private readonly pivot = { x: 0, y: 0, camera: TURN_CAMERA };
   /** 正要翻过去的那一面（从按下按钮到转稳）；没在翻是 null。 */
   private turningTo: FormId | null = null;
+  /** 按下翻面、还在等那一面搭好的那一刻；上一次没翻过去的那一刻（控制台按钮旁边的小字，见 side-note.ts）。 */
+  private flipAskedAt: number | null = null;
+  private flipFailedAt: number | null = null;
+  /** 每一面的图落地了几张、一共几张（网页版头一回翻要先下载）。 */
+  private readonly loading = new Map<FormId, { done: number; total: number }>();
   /** 这次打开以后，他已经冲你“嘘”过了（头一回被翻过来撞见）。 */
   private hushed = false;
   /** 世界 → 窗口 CSS 像素（命中测试、光标换算都用它）。 */
@@ -242,7 +248,7 @@ export class LivingApp {
     const { params, seed, sprites } = this;
     const form = FORMS[id].make(seed, params);
     const { stage } = form;
-    await sprites.loadAll(form.sprites);
+    await sprites.loadAll(form.sprites, (done, total) => this.loading.set(id, { done, total }));
     stage.attachSprites(sprites);
     stage.screen = this.screenOf(this.viewFor(stage), stage);
     // `?novisits` 关掉来访，`?still` 让他别自己动。
@@ -259,8 +265,11 @@ export class LivingApp {
   async flip(id: FormId): Promise<void> {
     if (this.turningTo !== null || id === this.form.id) return;
     this.turningTo = id;
+    this.flipAskedAt = performance.now();
+    this.flipFailedAt = null;
     try {
       const next = await this.raise(id);
+      this.flipAskedAt = null;
       this.dropPointer();
       // 往哪边翻过去，就从哪边翻回来。竖轴立在两面正中，底边钉在任务栏上沿：转的时候地面不动。
       const way = FORM_IDS.indexOf(id) > FORM_IDS.indexOf(this.form.id) ? 1 : -1;
@@ -283,6 +292,8 @@ export class LivingApp {
       console.error("[living] the other side failed to load", error);
       this.sessions.delete(id);
       this.turningTo = null;
+      this.flipAskedAt = null;
+      this.flipFailedAt = performance.now();
     }
   }
 
@@ -869,6 +880,11 @@ export class LivingApp {
         list: FORM_IDS.map((id) => FORMS[id]),
         current: () => this.turningTo ?? this.form.id,
         turnTo: (id) => void this.flip(id as FormId),
+        note: () =>
+          flipNote(
+            { askedAt: this.flipAskedAt, progress: (this.turningTo && this.loading.get(this.turningTo)) ?? null, failedAt: this.flipFailedAt },
+            performance.now(),
+          ),
       },
       onExpression: (id) => {
         brain.runner.cancel();

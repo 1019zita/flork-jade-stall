@@ -83,14 +83,20 @@ export function spriteHit(sprite: Sprite, x: number, y: number, padPx: number, t
 export class SpriteStore {
   private readonly sprites = new Map<string, Sprite>();
 
-  async loadAll(urls: Readonly<Record<string, string>>): Promise<void> {
+  /** 一组图一起加载。`onProgress` 一开始报一次 0，之后每张图落地（成功或失败）报一次：网页版翻面时控制台用它说“还在准备”。 */
+  async loadAll(urls: Readonly<Record<string, string>>, onProgress?: (done: number, total: number) => void): Promise<void> {
+    const entries = Object.entries(urls);
+    let done = 0;
+    onProgress?.(0, entries.length);
     await Promise.all(
-      Object.entries(urls).map(async ([key, url]) => {
+      entries.map(async ([key, url]) => {
         try {
           this.sprites.set(key, await loadSprite(url));
         } catch (error) {
           console.warn(`[living] sprite ${key} failed to load`, error);
         }
+        done += 1;
+        onProgress?.(done, entries.length);
       }),
     );
   }

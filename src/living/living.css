@@ -175,6 +175,37 @@ body.browser-preview #living-host {
   margin-left: -1.5px;
 }
 
+/* 按下去了、那一面还没搭好（网页版头一回翻要先下载图）：按钮一闪一闪，旁边说一声进度。 */
+#living-dev .sides button.pending {
+  animation: living-pending 1.1s ease-in-out infinite;
+}
+
+@keyframes living-pending {
+  50% {
+    background: #6b6860;
+    border-color: #6b6860;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #living-dev .sides button.pending {
+    animation: none;
+  }
+}
+
+#living-dev footer .note {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #8a857a;
+  font-variant-numeric: tabular-nums;
+}
+
+#living-dev footer .note.failed {
+  color: #b0412e;
+}
+
 #living-dev h3 {
   margin: 10px 0 5px;
   font-size: 12.5px;
