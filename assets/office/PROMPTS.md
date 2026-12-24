@@ -11,6 +11,10 @@
 | `typing_words.png` | 敲键盘时蹦出来的拟声词和代码符号（图集） | fx |
 | `office_bubbles.png` | 工位的对话气泡（图集） | talk |
 | `supply_*.png`、`cursor_arrow.png` | 甩他时掉出来的文具（签字笔、圆珠笔、铅笔、三色便利贴、两种废纸团、订书机、曲别针、长尾夹），彩蛋里他攥住的那支光标 | supplies（一张图画十二样，再切开） |
+| `wear_*.png` | 来串门的同事身上戴的（红领带、藏青领带、耳机、工牌、小胡子、头顶三根头发、蝴蝶结） | wear（一张图画七样，再切开） |
+| `guest_*.png` | 同事带来的东西（笔记本、一摞文件、纸飞机、礼炮、公文包） | carry（一张图画五样，再切开） |
+| `mug_star.png` | 同事自己的杯子（和咖啡杯是一对） | guest |
+| `visitor_bubbles.png` | 来访时说的十二句（图集） | talk2 |
 
 ## 做法
 
@@ -184,7 +188,7 @@ Avoid: misspelled words, extra words, speech balloons, extra objects, drop shado
 
 ### talk
 
-工位的二十个对话气泡，一张图画完。结构参考是排好字的版式，画风参考就是赌石摊的气泡图集，要求看着是同一套。出图后按连通块切开，缩放到和赌石摊的气泡一样大，拼成图集；格子和尖角的位置写在 `src/living/scene/bubble-art.ts`。最后两排里有一些是给以后来访的同事准备的。
+工位的二十个对话气泡，一张图画完。结构参考是排好字的版式，画风参考就是赌石摊的气泡图集，要求看着是同一套。出图后按连通块切开，缩放到和赌石摊的气泡一样大，拼成图集；格子和尖角的位置写在 `src/living/scene/bubble-art.ts`。最后两排里有一些是来串门的同事说的。
 
 ```text
 Asset type: transparent PNG sprite sheet of twenty speech balloons for a small hand-drawn desktop-pet game set in an office; it will be cut into twenty separate sprites
@@ -201,5 +205,87 @@ row 4: "LGTM!" - a thumbs-up hand; "meeting?" - a small calendar page without an
 Composition/framing: all balloons about the same size, the tail at the bottom left of every balloon, wide transparent gaps between balloons, nothing cropped, no overlap; no printed grid, numbers, labels or captions outside the balloons.
 Lettering: every word spelled exactly as given, large, bold and easy to read at a very small size, centered in the upper half of its balloon.
 Background: a real transparent background (alpha channel). Nothing behind or under the objects: no shadow, no floor line, no backdrop, no paper texture outside the objects. The inside of every balloon is opaque cream.
+Avoid: misspelled words, extra words, extra balloons, drop shadows, 3D effects, thin letters.
+```
+
+### wear、carry
+
+来串门的同事身上戴的、手里拿的。两张图各画几样，框架和前面相同，做法的差别在对位：
+
+- **结构参考**是代码画的排版图。戴的东西照着 Flork 母版的比例画，每件记着它挂在身上哪儿（嘴底下的领带结、后脑勺、脖子后面）；拿的东西记着手握在哪儿。
+- **切图**：按连通块切开，每块归到离它最近的格子。三根头发、工牌的带子和卡片这样断开的，先各加粗几个像素，连成一件再切。
+- **对位**：每件按参考图里同一件的中心和大小摆好，按每个世界单位 10 像素重采样。定位点从参考图换算过来，写进 `src/living/scene/wear.ts` 和 `src/living/scene/guest-props.ts`；笔记本屏幕的四个角在出好的图上量，屏幕上的红和绿由代码画在里面。
+
+```text
+Asset type: transparent PNG sprite sheet of seven things office workers wear, for a small hand-drawn desktop-pet game; it will be cut into seven separate sprites that are drawn on top of a white cartoon character
+Input images:
+- Image 1: STRUCTURE reference sheet: flat vector placeholder sketches of the seven objects with the exact shapes, proportions, orientation, sizes and positions to keep. The flat shapes are only placeholders for the drawing style.
+- Images 2, 3, 4 and 5: STYLE references only (black crayon outline, soft watercolor fill, short white highlight strokes). Do not copy their objects.
+Primary request: redraw every object in Image 1 in the style of Images 2-5, keeping each object's position, size, silhouette and orientation on the sheet exactly.
+Subjects, as laid out in Image 1:
+1. top left: a red necktie seen straight from the front, hanging: a small knot at the top, the blade widening downwards to a point.
+2. next to it: a dark navy necktie seen straight from the front, with three diagonal golden stripes.
+3. top middle: one half of a pair of over-ear headphones seen from the side of a head: one round padded ear cup (dark slate grey with a teal disc in the middle) and the headband rising from the top of the cup and curving up to the right, where it simply ends in a rounded end. Only ONE ear cup.
+4. top right: a blue lanyard: two straps coming from the upper left and the upper right, meeting in a V at a small metal clip, with a white ID card hanging under it; the card has a blue band at its top and a tiny portrait of a pale round face with two dot eyes and nothing else.
+5. below the ties: a bushy dark grey-black moustache seen from the front, two lobes with slightly curled tips.
+6. bottom left: three thin separate black hair strands, combed over in gentle arches one below the other.
+7. bottom middle: a coral pink hair bow, two loops and a round knot, seen from the front.
+Viewpoint: copy Image 1: flat, straight-on views, no perspective.
+Composition/framing: keep the seven objects separate with wide transparent gaps around each; every object fully visible; no overlap; no printed grid, numbers, labels or captions.
+Avoid: text, letters, logos, a head, a body, a person, a neck, a shirt or a collar, a second ear cup, a microphone, extra objects, drop shadows, perspective distortion, merging objects together.
+```
+
+```text
+Asset type: transparent PNG sprite sheet of five things office workers carry, for a small hand-drawn desktop-pet game; it will be cut into five separate sprites
+Input images:
+- Image 1: STRUCTURE reference sheet: flat vector placeholder sketches of the five objects with the exact viewpoint, proportions, orientation, sizes and positions to keep. The flat shapes are only placeholders for the drawing style.
+- Images 2, 3, 4 and 5: STYLE references only (black crayon outline, soft watercolor fill, short white highlight strokes). Do not copy their objects.
+Primary request: redraw every object in Image 1 in the style of Images 2-5, keeping each object's position, size, viewpoint and orientation on the sheet exactly.
+Subjects, as laid out in Image 1:
+1. top left: an open silver-grey laptop: the lid stands on the left and leans back, its plain dark blue screen (empty: no text, no icons) turned to the right and towards the viewer; the base with a dark keyboard area reaches to the right.
+2. top right: a neat pile of paper folders and documents seen almost at eye level: from bottom to top a white bundle of paper, a light blue folder, a thicker white bundle of paper with a small red marker flag sticking out at the right, a pale yellow folder on top. Thin paper edges are visible as a few soft grey lines on the sides of the white bundles.
+3. bottom left: a white folded paper plane flying to the right, seen from the side, its nose on the right.
+4. bottom middle: a party popper cone with red and yellow stripes, the narrow end at the bottom left, the dark open end at the upper right, closed string side; nothing coming out of it.
+5. bottom right: a brown leather briefcase seen straight from the front, with a handle on top, a flap and a small golden buckle.
+Viewpoint: copy Image 1 exactly: orthographic, no perspective convergence.
+Composition/framing: keep the five objects separate with wide transparent gaps around each; every object fully visible; no overlap; no printed grid, numbers, labels or captions.
+Avoid: text, letters, logos, confetti, streamers, code on the screen, hands, people, extra objects, drop shadows, perspective distortion, merging objects together.
+```
+
+### guest
+
+同事自己带的杯子。和茶杯一样多给一张咖啡杯，要求画成一对；出图后按轮廓重合度对到咖啡杯上，几只杯子的握点、杯口、杯底是同一套数。
+
+```text
+Asset type: transparent PNG sprite of a coffee mug for a small hand-drawn desktop-pet game (a colleague carries it)
+Input images:
+- Image 1: STRUCTURE reference: a flat vector sketch of the exact object, viewpoint, proportions and orientation to keep.
+- Image 2: another coffee mug from the same game: this mug is its sister, drawn by the same hand with the same body shape, the same very thin rim ellipse and the same handle on the right.
+- Images 3, 4 and 5: STYLE references only (black crayon outline, soft watercolor fill, short white highlight strokes). Do not copy their objects.
+Primary request: redraw the mug in Image 1 as a hand-drawn illustration in the style of Images 2-5.
+Subject: one ceramic coffee mug in a soft sky blue with one simple cream-white star on its front, a handle on the right in the same blue, dark coffee inside.
+Viewpoint: copy Image 1 exactly: seen from the side with the camera almost level with the rim, so the rim is a very thin ellipse. Orthographic, no perspective.
+Composition/framing: a single object, fully visible, centered, filling most of the canvas, small margins.
+Color palette: soft sky blue mug, cream-white star, dark brown coffee.
+Avoid: text, letters, logos, steam, a saucer, a spoon, extra objects, drop shadows, perspective distortion, changing the viewpoint.
+```
+
+### talk2
+
+来访时说的十二句。做法和 talk 相同，画风参考换成工位那张气泡图集，新的旧的混在一起看不出是两批。
+
+```text
+Asset type: transparent PNG sprite sheet of twelve speech balloons for a small hand-drawn desktop-pet game set in an office; it will be cut into twelve separate sprites
+Input images:
+- Image 1: LAYOUT reference sheet: twelve balloons in 4 columns and 3 rows with the exact words, positions and tail direction to keep. The font is a placeholder, and each small grey empty square marks the place of a little drawing described below; do not draw the squares.
+- Image 2: STYLE reference: the existing balloon sheet of the same game. The new balloons belong to the same set. Match it closely: the same cream paper balloon, the same thick wobbly black crayon outline, the same small pointed tail at the bottom left, the same black brush lettering, the same little drawings under the words with short soft sky-blue accent strokes around them.
+- Image 3: STYLE reference only for the crayon and watercolor texture.
+Primary request: draw the twelve balloons of Image 1 in the exact style of Image 2.
+Balloons, left to right, top to bottom. The word in quotes is the exact lettering; after it comes the little drawing under the word:
+row 1: "cheers!" - two mugs bumping together with a small splash; "help..." - a tiny laptop with a red cross on its screen; "easy~" - a pair of black sunglasses; "yes!!" - a raised fist.
+row 2: "yay!" - a small party popper with colorful confetti; "one more..." - a tall pile of paper; "high five!" - two hands clapping together; "psst!" - a small white paper plane.
+row 3: "so full~" - an empty rice bowl with chopsticks laid across it; "carry on" - a small thumbs-up hand; "let go!" - a hand letting go of a tiny leg-less white blob with two dot eyes; "typo!" - a magnifying glass over a wavy red underline.
+Composition/framing: all balloons about the same size, the tail at the bottom left of every balloon, wide transparent gaps between balloons, nothing cropped, no overlap; no printed grid, numbers, labels or captions outside the balloons.
+Lettering: every word spelled exactly as given, large, bold and easy to read at a very small size, centered in the upper half of its balloon.
 Avoid: misspelled words, extra words, extra balloons, drop shadows, 3D effects, thin letters.
 ```

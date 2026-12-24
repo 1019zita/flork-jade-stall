@@ -1,6 +1,8 @@
 import type { Actor } from "../cast/actor";
+import type { Vec2 } from "../core/math";
 import { EYES, SIDES, type Side } from "../rig/flork-model";
-import { WORN_GLASSES } from "../scene/desk-items";
+import { Mug, WORN_GLASSES } from "../scene/desk-items";
+import { Laptop, LAPTOP_SCREEN } from "../scene/guest-props";
 import { chairGeometry, deskTopYAtFloor, OFFICE_SET, type ChairPose } from "../scene/office-set";
 import { OFFICE_HOME_FLOOR_Y, type OfficeScene } from "../scene/office-scene";
 import { OFFICE_CURSOR, type GrabbedCursor } from "../scene/office-supplies";
@@ -8,7 +10,7 @@ import type { Box, Prop } from "../scene/props";
 import { popLook, TYPING_CELLS } from "../scene/typing-pops";
 import type { Frame, View } from "./compositor";
 import type { SpriteStore } from "./images";
-import { artRect, chairRect, drawArt, drawChair, OFFICE_ART, type OfficeArtKey } from "./office-art";
+import { artRect, chairRect, drawArt, drawChair, OFFICE_ART, turnChair, turnedChairBox, type OfficeArtKey } from "./office-art";
 import * as sketch from "./office-sketch";
 import { drawSprite } from "./sprite-draw";
 import type { ActorLayers, PaintKit, SignatureSink, StageGuides, StagePainter } from "./stage-painter";
@@ -16,8 +18,11 @@ import type { ActorLayers, PaintKit, SignatureSink, StageGuides, StagePainter } 
 /** 切开主角那一遍用的裁剪框：横向、往上往下都远远超出画面。 */
 const FAR = 1e4;
 
-/** 桌子那一层由远到近的几件东西（有贴图画贴图，没有画草图）。线一直是画出来的；杯子不在手里时插在便利贴前面。 */
-const DESK_PIECES: ReadonlyArray<readonly [OfficeArtKey, (ctx: CanvasRenderingContext2D) => void]> = [
+/** 桌子那一层的东西：除了转椅都是。 */
+type DeskPiece = Exclude<OfficeArtKey, "chair">;
+
+/** 桌子那一层由远到近的几件东西（有贴图画贴图，没有画草图）。线一直是画出来的；放在桌上的杯子、文件画在便利贴前面。 */
+const DESK_PIECES: ReadonlyArray<readonly [DeskPiece, (ctx: CanvasRenderingContext2D) => void]> = [
   ["desk", sketch.desk],
   ["monitor", sketch.monitor],
   ["keyboard", sketch.keyboard],
@@ -29,9 +34,9 @@ const DESK_PIECES: ReadonlyArray<readonly [OfficeArtKey, (ctx: CanvasRenderingCo
  * 工位的画法：布景是手绘贴图（render/office-art.ts），对在 scene/office-set.ts 的几何上；贴图缺了画草图（render/office-sketch.ts）。
  *
  * 层序（后 → 前）：桌子的影子 → 转椅（总在他身后）→ 他攥住的光标（彩蛋）→ 主角（戴着的眼镜画在身体和身前的手臂之间，手里的杯子最后）
- *                  → 桌子那一层（桌子、显示器、垂下来的线、键盘、鼠标、便利贴、放在桌上的杯子）
- *                  → 搁在近端桌边的眼镜 → 屏幕漏出来的光 → 飞回桌上的杯子、眼镜 → 敲键盘蹦出来的小字
- *                  → 来访的人（之后由合成器画石子、文具、粒子、漫画标记、气泡）。
+ *                  → 桌子那一层（桌子、显示器、垂下来的线、键盘、鼠标、便利贴、放在桌上的杯子和文件）
+ *                  → 搁在近端桌边的眼镜 → 屏幕漏出来的光 → 飞回桌上的杯子、眼镜，飞着的纸飞机 → 敲键盘蹦出来的小字
+ *                  → 来访的人和他们手里的东西（之后由合成器画石子、文具、粒子、漫画标记、气泡）。
  * 主角和桌子那一层的前后看 OfficeScene.hostLayer：
  * - 坐在转椅上：他的那一遍按桌面分界线（OfficeScene.splitY）切成两半，线以下画在桌子那一层之前（被桌子挡住），
  *   线以上画在之后（挡住桌子后半和显示器）；敲键盘、拿杯子的手都在线以上，自然在桌上的东西前面；
@@ -45,18 +50,24 @@ export class OfficePainter implements StagePainter<OfficeScene> {
     const style = kit.character.style;
     // 热气跟着线条抖动的节拍换形（抖动的帧本来就会重画，不用另外逐帧画）；抖动关掉时不动。
     const beat = style.boil > 0 ? Math.floor(time * style.boilFps) : null;
-    const { mug, glasses } = scene;
+    const { glasses } = scene;
+    const items = scene.allProps();
+    const draw = (item: Prop): void => this.item(ctx, scene, item, kit.sprites, beat);
     const armOf =
-      (actor: Actor) =>
+      (actor: Actor, before?: (side: Side) => void) =>
       (side: Side): void => {
-        // 眼镜捏在指头里：画在手后面。杯子盖在手上（手指从杯柄里穿过去），见 paintHost。
-        if (glasses.heldBy(actor.motor, side)) this.glasses(ctx, scene, kit.sprites);
+        before?.(side);
+        // 眼镜捏在指头里，文件、公文包、礼炮攥在手里：画在手后面。杯子盖在手上（手指从杯柄里穿过去），见 paintCups。
+        for (const item of items) if (item.heldBy(actor.motor, side) && !(item instanceof Mug)) draw(item);
         kit.character.arm(ctx, actor.motor.geometry, side, time);
       };
+    const paintCups = (actor: Actor): void => {
+      for (const item of items) if (item instanceof Mug && item.heldBy(actor.motor)) draw(item);
+    };
     const drawArm = armOf(host);
     const paintHost = (layers: ActorLayers): void => {
-      kit.actor(host, drawArm, { ...layers, worn: glasses.worn ? () => this.glasses(ctx, scene, kit.sprites) : undefined });
-      if (mug.heldBy(host.motor) && !scene.spinRecovery) this.mug(ctx, scene, beat);
+      kit.actor(host, drawArm, { ...layers, worn: glasses.worn ? () => draw(glasses) : undefined });
+      if (!scene.spinRecovery) paintCups(host);
     };
 
     ctx.save();
@@ -108,33 +119,43 @@ export class OfficePainter implements StagePainter<OfficeScene> {
       this.glow(ctx, scene);
     }
 
-    // 从他手里飞回桌上的杯子、眼镜：路上在最前面，落稳了才归进桌子那一层。
-    if (scene.onDesk(mug) && !mug.resting) this.mug(ctx, scene, beat);
-    if (scene.onDesk(glasses) && !glasses.resting) this.glasses(ctx, scene, kit.sprites);
+    // 从他手里飞回桌上的杯子、眼镜，飞着的纸飞机：路上在最前面，落稳了才归进桌子那一层。
+    for (const item of items) if (scene.onDesk(item) && !item.resting) draw(item);
     this.pops(ctx, scene, kit.sprites);
 
-    // 来访的人：站在屏幕地面上，整个人在布景前面。
+    // 来访的人：站在屏幕地面上，整个人在布景前面。手伸到显示器前面时垫一圈白边，黑线才不会糊在黑屏幕上。
+    const backing = union({ ...FURNITURE_BOUNDS }, chairBounds(scene.chair));
     for (const visitor of frame.visitors) {
+      const overMonitor = (side: Side): void => {
+        ctx.save();
+        ctx.beginPath();
+        const m = MONITOR_BOUNDS;
+        ctx.rect(m.x0, m.y0, m.x1 - m.x0, m.y1 - m.y0);
+        ctx.clip();
+        ctx.globalCompositeOperation = "source-atop";
+        kit.character.armHalo(ctx, visitor.motor.geometry, side, time);
+        ctx.restore();
+      };
       kit.shadow(visitor);
-      kit.actor(visitor, armOf(visitor));
+      kit.actor(visitor, armOf(visitor, overMonitor), { backing });
+      paintCups(visitor);
     }
   }
 
-  /** 整套布景（转椅、桌子、显示器和光、桌上的东西、热气）+ 拿起来的杯子、眼镜 + 蹦出来的小字 + 他攥住的光标 + 晃动余量。贴图和草图的范围都算上（贴图没加载时画草图）。 */
+  /** 整套布景（转椅、桌子、显示器和光、桌上的东西、热气）+ 拿起来的、同事带来的东西 + 蹦出来的小字 + 他攥住的光标 + 晃动余量。贴图和草图的范围都算上（贴图没加载时画草图）。 */
   bounds(frame: Frame<OfficeScene>): Box {
     const scene = frame.stage;
     const box = { ...SET_BOUNDS };
     union(box, chairBounds(scene.chair));
     if (scene.cursor) union(box, cursorBounds(scene.cursor));
-    if (!scene.mug.gone && !scene.mug.resting) {
-      const b = scene.mug.worldBox();
-      union(box, { x0: b.x0 - 4, y0: b.y0 - sketch.STEAM_HEIGHT - 4, x1: b.x1 + 4, y1: b.y1 + 2 });
-    }
-    if (!scene.glasses.worn && !scene.glasses.resting) {
-      const b = scene.glasses.worldBox();
-      // 正在戴上、摘下时镜框撑开着，比叠起来大。
-      const pad = scene.glasses.open ? WORN_GLASSES.w * 0.5 : 2;
-      union(box, { x0: b.x0 - pad, y0: b.y0 - pad, x1: b.x1 + pad, y1: b.y1 + pad });
+    for (const item of scene.allProps()) {
+      if (item.gone || (item === scene.glasses && scene.glasses.worn)) continue;
+      // 他桌上的杯子、眼镜放着的时候已经算在布景里了。
+      if ((item === scene.mug || item === scene.glasses) && item.resting) continue;
+      const b = item.worldBox();
+      // 正在戴上、摘下时镜框撑开着，比叠起来大；杯子上面冒着热气。
+      const pad = item === scene.glasses && scene.glasses.open ? WORN_GLASSES.w * 0.5 : 4;
+      union(box, { x0: b.x0 - pad, y0: b.y0 - pad - (item instanceof Mug ? sketch.STEAM_HEIGHT : 0), x1: b.x1 + pad, y1: b.y1 + pad });
     }
     if (scene.isShaking) {
       const s = scene.shake;
@@ -147,7 +168,7 @@ export class OfficePainter implements StagePainter<OfficeScene> {
     return box;
   }
 
-  /** 主角和桌子那一层的前后、桌面分界线、转椅的姿态、杯子和眼镜、屏幕光、蹦出来的小字、桌子的晃动、他攥住的光标（淡出时逐帧画）。 */
+  /** 主角和桌子那一层的前后、桌面分界线、转椅的姿态、杯子和眼镜、同事带来的东西、屏幕光、蹦出来的小字、桌子的晃动、他攥住的光标（淡出时逐帧画）。 */
   sign(frame: Frame<OfficeScene>, out: SignatureSink): void {
     const scene = frame.stage;
     out.key(`office:${scene.hostLayer}`);
@@ -164,13 +185,20 @@ export class OfficePainter implements StagePainter<OfficeScene> {
     out.length(c.z);
     out.length(c.psi * 40);
     out.length(c.recline * 40);
+    out.length(c.turn * 24);
 
-    const { mug, glasses } = scene;
-    out.key(mug.gone ? "noMug" : `${mug.drink}${mug.empty ? ":empty" : ""}`);
-    out.prop(mug);
-    out.amount(mug.gone ? 0 : mug.steam);
+    const { glasses } = scene;
+    for (const item of scene.allProps()) {
+      out.prop(item);
+      if (item instanceof Mug) {
+        out.key(item.gone ? "noMug" : `${item.drink}${item.empty ? ":empty" : ""}`);
+        out.amount(item.gone ? 0 : item.steam);
+      } else if (item instanceof Laptop) {
+        out.amount(item.tint.y);
+        out.amount(item.blink);
+      }
+    }
     out.key(glasses.worn ? "worn" : glasses.open ? "open" : "folded");
-    out.prop(glasses);
     if (glasses.open) {
       const f = glasses.frame();
       const { mid, w } = WORN_GLASSES;
@@ -201,14 +229,17 @@ export class OfficePainter implements StagePainter<OfficeScene> {
   // 布景
   // ------------------------------------------------------------------
 
-  /** 转椅：影子总是画出来的，椅子本身有贴图画贴图（靠背按后仰的角度斜切）。整把椅子在他身后。 */
+  /** 转椅：影子总是画出来的，椅子本身有贴图画贴图（靠背按后仰的角度斜切，转过去就左右翻面）。整把椅子在他身后。 */
   private chair(ctx: CanvasRenderingContext2D, pose: ChairPose, sprites: SpriteStore): void {
     const g = chairGeometry(pose);
-    sketch.chairShadow(ctx, g);
     const art = OFFICE_ART.chair;
     const sprite = art ? sprites.get(art.sprite) : null;
+    ctx.save();
+    turnChair(ctx, pose);
+    sketch.chairShadow(ctx, g);
+    if (!(art && sprite)) sketch.chair(ctx, g);
+    ctx.restore();
     if (art && sprite) drawChair(ctx, sprite, art, pose);
-    else sketch.chair(ctx, g);
   }
 
   /**
@@ -254,7 +285,9 @@ export class OfficePainter implements StagePainter<OfficeScene> {
       // 线从显示器后面出来、翻过桌子右侧垂下去：压在显示器上，被它前面的小东西挡住。
       if (key === "monitor") sketch.cables(ctx);
     }
-    if (scene.onDesk(scene.mug) && scene.mug.resting) this.mug(ctx, scene, beat);
+    for (const item of scene.allProps()) {
+      if (item !== scene.glasses && scene.onDesk(item) && item.resting) this.item(ctx, scene, item, sprites, beat);
+    }
     ctx.restore();
   }
 
@@ -281,12 +314,54 @@ export class OfficePainter implements StagePainter<OfficeScene> {
   // 会被拿起来的东西
   // ------------------------------------------------------------------
 
-  /** 杯子和它冒的热气（在桌上、在手里、飞在半空都是同一画法）。热气总是往上飘，不跟着杯子歪。 */
-  private mug(ctx: CanvasRenderingContext2D, scene: OfficeScene, beat: number | null): void {
-    const { mug } = scene;
-    if (mug.gone) return;
+  /** 会被拿起来的一件东西（在桌上、在谁手里、飞在半空都是同一画法）。同事带来的东西贴图没加载就不画。 */
+  private item(ctx: CanvasRenderingContext2D, scene: OfficeScene, item: Prop, sprites: SpriteStore, beat: number | null): void {
+    if (item.gone) return;
+    if (item === scene.glasses) this.glasses(ctx, scene, sprites);
+    else if (item instanceof Mug) this.mug(ctx, item, beat);
+    else if (item.sprite) {
+      drawSprite(ctx, item.sprite, item.pos, item.grip, item.spec.scale, item.angle, item.fx);
+      if (item instanceof Laptop) this.laptopScreen(ctx, item);
+    }
+  }
+
+  /** 杯子和它冒的热气。热气总是往上飘，不跟着杯子歪。 */
+  private mug(ctx: CanvasRenderingContext2D, mug: Mug, beat: number | null): void {
     drawItem(ctx, mug, sketch.mug);
     sketch.steam(ctx, mug.point("top"), beat, mug.steam);
+  }
+
+  /** 笔记本屏幕上的颜色：报错的红慢慢变成改好的绿；几行字的影子（一短一长），敲一下亮一下。 */
+  private laptopScreen(ctx: CanvasRenderingContext2D, laptop: Laptop): void {
+    const [tl, tr, br, bl] = LAPTOP_SCREEN.map((p) => laptop.toWorld(p));
+    const t = Math.max(0, Math.min(1, laptop.tint.y));
+    const mixed = LAPTOP_RED.map((v, i) => Math.round(v + (LAPTOP_GREEN[i] - v) * t)).join(", ");
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(tl.x, tl.y);
+    for (const p of [tr, br, bl]) ctx.lineTo(p.x, p.y);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(${mixed}, ${(0.5 + 0.25 * laptop.blink).toFixed(3)})`;
+    ctx.fill();
+    // 屏幕上的一点：u 从左到右、v 从上到下（0–1）。
+    const at = (u: number, v: number): Vec2 => {
+      const top = { x: tl.x + (tr.x - tl.x) * u, y: tl.y + (tr.y - tl.y) * u };
+      const bottom = { x: bl.x + (br.x - bl.x) * u, y: bl.y + (br.y - bl.y) * u };
+      return { x: top.x + (bottom.x - top.x) * v, y: top.y + (bottom.y - top.y) * v };
+    };
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 0.75;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    LAPTOP_LINES.forEach(([u0, u1], i) => {
+      const v = 0.2 + i * 0.2;
+      const a = at(u0, v);
+      const b = at(u1, v);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    });
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** 眼镜：叠着的贴图；在脸上（或者正在戴上、摘下）画撑开的那副，镜片上带一点屏幕的颜色。 */
@@ -333,6 +408,16 @@ export class OfficePainter implements StagePainter<OfficeScene> {
   }
 }
 
+/** 笔记本屏幕的颜色：报错、改好了；屏幕上几行代码从哪儿到哪儿（占屏幕宽的几成）。 */
+const LAPTOP_RED = [255, 92, 84] as const;
+const LAPTOP_GREEN = [96, 214, 128] as const;
+const LAPTOP_LINES: ReadonlyArray<readonly [number, number]> = [
+  [0.14, 0.62],
+  [0.24, 0.8],
+  [0.24, 0.56],
+  [0.14, 0.42],
+];
+
 /** 会被拿起来的东西：贴图按握点、转角画；贴图缺了把它在桌上的草图挪过来画。 */
 function drawItem(ctx: CanvasRenderingContext2D, item: Prop, fallback: (ctx: CanvasRenderingContext2D) => void): void {
   if (item.sprite) {
@@ -368,14 +453,19 @@ function union(into: Box, b: Box): Box {
   return into;
 }
 
+/** 桌子那一层的一件东西静止时的范围：贴图和草图都算上。 */
+function pieceBounds(key: DeskPiece): Box {
+  const art = OFFICE_ART[key];
+  const box = { ...sketch.sketchBounds(key) };
+  return art ? union(box, artRect(art)) : box;
+}
+
+const MONITOR_BOUNDS = pieceBounds("monitor");
+
 /** 桌子和桌上的东西（不含影子、屏幕光、热气）静止时的范围。 */
 const FURNITURE_BOUNDS: Box = (() => {
-  const box = sketch.sketchBounds("cables");
-  for (const key of [...DESK_PIECES.map(([piece]) => piece), "glasses", "mug"] as const) {
-    union(box, sketch.sketchBounds(key));
-    const art = OFFICE_ART[key];
-    if (art) union(box, artRect(art));
-  }
+  const box = { ...sketch.sketchBounds("cables") };
+  for (const key of [...DESK_PIECES.map(([piece]) => piece), "glasses", "mug"] as const) union(box, pieceBounds(key));
   return box;
 })();
 
@@ -407,7 +497,7 @@ function cursorBounds(cursor: GrabbedCursor): Box {
 }
 
 function chairBounds(pose: ChairPose): Box {
-  const box = sketch.chairBounds(chairGeometry(pose));
+  const box = { ...turnedChairBox(pose, sketch.chairBounds(chairGeometry(pose))) };
   const art = OFFICE_ART.chair;
   return art ? union(box, chairRect(art, pose)) : box;
 }

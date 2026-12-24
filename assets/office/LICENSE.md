@@ -1,12 +1,12 @@
 # 工位布景图许可 / Office set artwork license
 
-这个文件夹里的工位布景图（桌子、转椅、显示器、键盘、鼠标、眼镜、杯子、便利贴，甩他时掉出来的文具和那支手绘光标，以及对话气泡和敲键盘时蹦出来的小字）采用
+这个文件夹里的工位布景图（桌子、转椅、显示器、键盘、鼠标、眼镜、杯子、便利贴，甩他时掉出来的文具和那支手绘光标，来串门的同事身上戴的、手里拿的东西，以及对话气泡和敲键盘时蹦出来的小字）采用
 [知识共享 署名-非商业性使用 4.0 国际许可协议（CC BY-NC 4.0）](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans)。
 
 - 可以：转载、改编、二次创作。
 - 条件：注明出处（“Flork 赌石摊 by 1019zita”，并附上 https://github.com/1019zita/flork-jade-stall ），不得用于商业目的。
 
-The office set artwork in this folder (the furniture and desk items, the office supplies, the hand-drawn cursor, the speech balloons and the typing sound words) is licensed under
+The office set artwork in this folder (the furniture and desk items, the office supplies, the hand-drawn cursor, the things the visiting colleagues wear and carry, the speech balloons and the typing sound words) is licensed under
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 Credit "Flork's Jade Stall by 1019zita" with a link to https://github.com/1019zita/flork-jade-stall. No commercial use.
 

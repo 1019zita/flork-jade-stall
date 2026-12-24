@@ -4,6 +4,7 @@ import type { Side } from "../rig/flork-model";
 import { Glasses, type Drink, type Mug } from "../scene/desk-items";
 import { DESK, KEYBOARD, pj } from "../scene/office-set";
 import type { OfficeScene } from "../scene/office-scene";
+import { OFFICE_SUPPLIES } from "../scene/office-supplies";
 import * as lib from "./action-library";
 import type { ActorContext } from "./action-library";
 import { until, type Script, type Wait } from "./actions";
@@ -23,7 +24,7 @@ export const TYPE_FPS = 12;
 export const SLEEP_FPS = 9;
 
 /** 他看着屏幕的哪儿（屏幕朝着他，镜头里只看得见一条边）。 */
-const SCREEN: Vec2 = { x: 196, y: 124 };
+export const SCREEN: Vec2 = { x: 196, y: 124 };
 
 // ---------------------------------------------------------------------------
 // 坐好、敲键盘
@@ -33,7 +34,7 @@ const SCREEN: Vec2 = { x: 196, y: 124 };
  * 坐到转椅上（已经坐着就接着干），手里还端着杯子先放好（`keepMug`：这道活就是要用杯子）。
  * 坐不上去返回 false，这道活就先不干了。
  */
-function* settleDown(ctx: OfficeContext, keepMug = false): Generator<Wait, boolean, number> {
+export function* settleDown(ctx: OfficeContext, keepMug = false): Generator<Wait, boolean, number> {
   if (!ctx.motor.seated) yield* lib.goSit(ctx);
   if (!ctx.motor.seated) return false;
   if (!keepMug) yield* returnMug(ctx);
@@ -63,14 +64,14 @@ const KEY_SPRING = { f: 15, z: 0.7, r: 0 };
 const other = (side: Side): Side => (side === "L" ? "R" : "L");
 
 /** 伸手够杯子时，椅子往桌边滑这么多。 */
-const SCOOT = 17;
+export const SCOOT = 17;
 /** 敲键盘时平常的前倾。 */
 const TYPE_LEAN = 0.08;
 /** 再多往前倾一弧度，肩膀就往键盘挪这么多：椅子退后同样的距离，手臂伸着的样子不变。 */
 const LEAN_ROLL = 30;
 
 /** 搭在键盘上的两只手：各自停在哪个键上、按下去没有。手的目标一直从这里读。 */
-class Typist {
+export class Typist {
   private readonly keys: Record<Side, { t: number; k: number; lift: number }> = {
     L: { t: 0.27, k: 0.5, lift: HOVER },
     R: { t: 0.73, k: 0.5, lift: HOVER },
@@ -122,7 +123,7 @@ class Typist {
 }
 
 /** 等 `n` 个节拍。画面按节拍换格，手在两格正中间换姿势，换格时已经到位：每一格都看得清哪只手按着键。 */
-function* beats(ctx: OfficeContext, n: number): Script {
+export function* beats(ctx: OfficeContext, n: number): Script {
   const { stage } = ctx;
   const now = (): number => Math.floor(stage.time * TYPE_FPS - 0.5);
   const target = now() + n;
@@ -141,7 +142,7 @@ function* hitEnter(ctx: OfficeContext, typist: Typist, lift = 7): Script {
 }
 
 /** 坐着敲键盘的架势：身子微微前倾、盯着屏幕，两只手搭在键盘上。 */
-function* handsOnKeys(ctx: OfficeContext, lean = TYPE_LEAN): Generator<Wait, Typist, number> {
+export function* handsOnKeys(ctx: OfficeContext, lean = TYPE_LEAN): Generator<Wait, Typist, number> {
   const { motor, stage } = ctx;
   stage.chairRoll = (TYPE_LEAN - lean) * LEAN_ROLL;
   motor.lockFacing(1);
@@ -182,7 +183,7 @@ function* typeLine(ctx: OfficeContext, typist: Typist): Generator<Wait, "line" |
 }
 
 /** 随便敲几下（改 bug 的时候，写的行数不算）。 */
-function* typeSome(ctx: OfficeContext, typist: Typist, strokes: number): Script {
+export function* typeSome(ctx: OfficeContext, typist: Typist, strokes: number): Script {
   const { stage, rng } = ctx;
   for (let i = 0; i < strokes; i += 1) {
     typist.press();
@@ -192,7 +193,7 @@ function* typeSome(ctx: OfficeContext, typist: Typist, strokes: number): Script 
 }
 
 /** 停下来想一想：手搭在键上不动，眼睛在屏幕上找。 */
-function* ponder(ctx: OfficeContext, typist: Typist, seconds: number): Script {
+export function* ponder(ctx: OfficeContext, typist: Typist, seconds: number): Script {
   const { motor, speech, rng } = ctx;
   typist.rest();
   motor.override("headTilt", 0.04);
@@ -269,7 +270,7 @@ export function* bug(ctx: OfficeContext, hard?: boolean): Script {
 }
 
 /** 改完跑一遍：绿了就乐，还红着就……。返回改对没有。 */
-function* runIt(ctx: OfficeContext, typist: Typist): Generator<Wait, boolean, number> {
+export function* runIt(ctx: OfficeContext, typist: Typist): Generator<Wait, boolean, number> {
   const { actor, motor, speech, stage, rng } = ctx;
   const { work } = stage;
   yield* hitEnter(ctx, typist, 9);
@@ -486,15 +487,15 @@ export function* debug(ctx: OfficeContext): Script {
 // ---------------------------------------------------------------------------
 
 /** 端着杯子走路时，拿杯子的手停在身前哪儿（身体局部）。 */
-const CARRY: Vec2 = { x: 41, y: -33 };
+export const CARRY: Vec2 = { x: 41, y: -33 };
 /** 靠在椅背上、两口之间歇着的时候：端在胸前，不碰桌边的东西。 */
-const CRADLE: Vec2 = { x: 45, y: -42 };
+export const CRADLE: Vec2 = { x: 45, y: -42 };
 
 /**
  * 伸手拿起桌上的杯子（滑近一点才够得着）。从这时起杯子就归这只手：中途被戳、被拎起来也一直端着，
  * 放回桌上（{@link returnMug}）才松手，或者被猛甩时脱手飞出去（behavior/office-antics.ts）。
  */
-function* takeMug(ctx: OfficeContext): Generator<Wait, boolean, number> {
+export function* takeMug(ctx: OfficeContext): Generator<Wait, boolean, number> {
   const { motor, stage } = ctx;
   const { mug } = stage;
   if (mug.heldBy(motor)) return true;
@@ -508,8 +509,8 @@ function* takeMug(ctx: OfficeContext): Generator<Wait, boolean, number> {
   return true;
 }
 
-/** 手里有杯子就放回桌上原来的地方。 */
-function* returnMug(ctx: OfficeContext): Script {
+/** 手里有杯子就放回桌上原来的地方。同事送来新的以后，旧的那只要是还没人收走，就拿新的把它顶下去。 */
+export function* returnMug(ctx: OfficeContext): Script {
   const { motor, stage } = ctx;
   const { mug } = stage;
   const side = mug.holder?.side;
@@ -519,64 +520,83 @@ function* returnMug(ctx: OfficeContext): Script {
   motor.override("headTilt", null);
   stage.chairRoll = SCOOT;
   motor.lookAt(mug.rest);
+  if (stage.spareMug) yield* lib.reach(ctx, side, add(mug.rest, { x: -7, y: -3 }), { tolerance: 2, timeout: 2 });
+  shoveOff(ctx, stage.spareMug);
   yield* lib.place(ctx, side, mug);
 }
 
-/** 喝一口：杯沿贴着嘴，仰着头往里倒。 */
-function* gulp(ctx: OfficeContext, mug: Mug): Script {
-  const { motor, stage } = ctx;
+/** 占着地方的旧杯子：往右一顶，滚下桌去。 */
+function shoveOff(ctx: OfficeContext, old: Mug | undefined): void {
+  if (!old) return;
+  const { effects, stage } = ctx;
+  const at = old.point("center");
+  effects.spawnLitter(old.fly(), at, { x: 95, y: -95 }).angle = 0;
+  stage.remove(old);
+}
+
+/** 杯子歪多少（正的朝外、负的朝自己这边，弧度），按他朝哪边换成世界角度（{@link Mug} 的 aim）。 */
+export const tilted = (ctx: OfficeContext, angle: number): number => (ctx.motor.mirror > 0 ? angle : Math.PI - angle);
+
+/** 喝一口手里的（右手握着杯柄）：杯沿贴着嘴，仰着头往里倒。同事喝自己那杯也是这么喝。 */
+export function* gulp(ctx: OfficeContext, mug: Mug): Script {
+  const { motor } = ctx;
   const lips = (): Vec2 => {
     const { mouth, upperLip } = motor.geometry.head;
     return mix(upperLip, mouth, 0.5);
   };
   motor.override("eyeOpen", 0);
   motor.override("mouthOpen", 0.16);
-  mug.aim = -0.12;
+  mug.aim = tilted(ctx, -0.12);
   yield* lib.reach(ctx, "R", () => mug.handForSip(lips()), { tolerance: 1, speed: 30, timeout: 2 });
-  mug.aim = -0.6;
-  motor.override("headTilt", -0.16);
+  mug.aim = tilted(ctx, -0.6);
+  motor.override("headTilt", -0.16 * motor.mirror);
   yield 0.55;
   for (let i = 0; i < 2; i += 1) {
     motor.kick("squash", 0.7);
     yield 0.4;
   }
   mug.sip();
-  stage.work.sipped();
-  mug.aim = 0;
-  motor.override("headTilt", -0.05);
+  mug.aim = tilted(ctx, 0);
+  motor.override("headTilt", -0.05 * motor.mirror);
   motor.override("mouthOpen", null);
+}
+
+/** 手里端着杯子，脚一蹬往后滑，靠到椅背上喝 `sips` 口，闭着眼回味。 */
+export function* savour(ctx: OfficeContext, sips: number): Script {
+  const { motor, speech, stage, rng } = ctx;
+  const { mug } = stage;
+  lib.holdLocal(ctx, "R", CRADLE, SPRING.reach);
+  motor.lookAt(null);
+  yield 0.35;
+  stage.chairRoll = -6;
+  motor.override("lean", -0.28);
+  motor.override("headTilt", -0.05);
+  motor.override("smile", 0.35);
+  yield 0.8;
+  for (let i = 0; i < sips; i += 1) {
+    yield* gulp(ctx, mug);
+    stage.work.sipped();
+    lib.holdLocal(ctx, "R", CRADLE, SPRING.hold);
+    motor.override("eyeCurve", 0.9);
+    if (i === 0) speech.say({ text: "ahh~" }, 1.7);
+    yield rng.range(1.3, 2.1);
+  }
+  motor.override("eyeOpen", null);
+  motor.override("eyeCurve", null);
+  motor.lookAt(SCREEN);
+  yield 0.5;
 }
 
 /** 靠在椅背上喝一口（或者两口），闭着眼回味一下，再把杯子放回去接着干活。 */
 export function* sip(ctx: OfficeContext): Script {
-  const { motor, speech, stage, rng } = ctx;
+  const { motor, stage, rng } = ctx;
   const { mug } = stage;
   if (mug.gone || !(yield* settleDown(ctx, true))) return;
   try {
     motor.lockFacing(1);
     motor.legSwing = 0.2;
     if (!(yield* takeMug(ctx))) return;
-    // 端到身前，脚一蹬往后滑，靠到椅背上。
-    lib.holdLocal(ctx, "R", CRADLE, SPRING.reach);
-    motor.lookAt(null);
-    yield 0.35;
-    stage.chairRoll = -6;
-    motor.override("lean", -0.28);
-    motor.override("headTilt", -0.05);
-    motor.override("smile", 0.35);
-    yield 0.8;
-    const sips = mug.sips > 1 && rng.chance(0.45) ? 2 : 1;
-    for (let i = 0; i < sips; i += 1) {
-      yield* gulp(ctx, mug);
-      lib.holdLocal(ctx, "R", CRADLE, SPRING.hold);
-      motor.override("eyeCurve", 0.9);
-      if (i === 0) speech.say({ text: "ahh~" }, 1.7);
-      yield rng.range(1.3, 2.1);
-    }
-    motor.override("eyeOpen", null);
-    motor.override("eyeCurve", null);
-    motor.lookAt(SCREEN);
-    yield 0.5;
+    yield* savour(ctx, mug.sips > 1 && rng.chance(0.45) ? 2 : 1);
     yield* returnMug(ctx);
   } finally {
     lib.cleanup(ctx);
@@ -786,6 +806,7 @@ export function* ship(ctx: OfficeContext): Script {
     stage.jolt(typist.wrist("R").x, 0.3);
     yield 0.4;
     stage.work.ship();
+    tossFiles(ctx);
     motor.clearOverrides();
     motor.releaseHand("L");
     motor.releaseHand("R");
@@ -805,8 +826,21 @@ export function* ship(ctx: OfficeContext): Script {
   }
 }
 
+/** 交掉了：同事撂在桌上的那摞文件一把扬了，纸片满天飞。 */
+function tossFiles(ctx: OfficeContext): void {
+  const { stage, effects, rng } = ctx;
+  const { pile } = stage;
+  if (!pile) return;
+  const at = pile.point("top");
+  stage.remove(pile);
+  const sheets = OFFICE_SUPPLIES.filter((s) => s.kind === "sheet");
+  for (let i = 0; i < 10; i += 1) {
+    effects.spawnLitter(rng.pick(sheets), { x: at.x + rng.range(-7, 7), y: at.y + rng.range(0, 9) }, { x: rng.range(-190, 190), y: -rng.range(190, 360) });
+  }
+}
+
 /** 靠着歇的时候右手搭在肚子上哪儿（身体局部）。 */
-const BELLY: Vec2 = { x: 12, y: -34 };
+export const BELLY: Vec2 = { x: 12, y: -34 };
 
 /** 往椅背上一靠，一只手抱着后脑勺、一只手在肚子上打拍子，望着天花板晃一晃椅子。 */
 export function* kickBack(ctx: OfficeContext): Script {

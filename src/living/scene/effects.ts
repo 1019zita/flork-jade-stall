@@ -6,14 +6,16 @@ import type { CharacterMotor } from "../motion/motor";
 import type { SpriteKey } from "./assets";
 import type { ScreenBounds } from "./stage";
 
-/** 程序化粒子：水珠、火花、石屑。 */
-export type ParticleShape = "drop" | "spark" | "grit";
+/** 程序化粒子：水珠、火花、石屑、彩纸屑。 */
+export type ParticleShape = "drop" | "spark" | "grit" | "paper";
 
 export interface Particle {
   sprite: SpriteKey | null;
   shape?: ParticleShape;
   color?: string;
   gravity?: number;
+  /** 空气阻力（每秒）：彩纸屑喷出来一下子就慢了，飘着往下落。 */
+  drag?: number;
   pos: Vec2;
   vel: Vec2;
   angle: number;
@@ -145,6 +147,9 @@ export function swingIntensity(motor: CharacterMotor): number {
   const spinMag = Math.abs(motor.rotVel);
   return Math.max((bodySpeed - 175) / 290, (accMag - 1250) / 2500, (spinMag - 2.8) / 4.0);
 }
+
+/** 彩纸屑的颜色：和气泡、文具一个调子的几种水彩色。 */
+const CONFETTI = ["#e2645f", "#f2c14b", "#6f9ddb", "#6fc08a", "#f39ab0"] as const;
 
 export const MAX_PEBBLES = 160;
 const PEBBLE_GRAVITY = 620;
@@ -294,6 +299,52 @@ export class Effects {
         grow: 0,
         age: 0,
         life: this.rng.range(0.15, 0.32),
+      });
+    }
+  }
+
+  /** 啪地碰在一起（击掌、碰杯）：几道短墨线朝四面迸出去。 */
+  clap(at: Vec2, count = 9): void {
+    const turn = this.rng.range(0, Math.PI);
+    for (let i = 0; i < count; i += 1) {
+      const a = turn + (i / count) * Math.PI * 2 + this.rng.range(-0.12, 0.12);
+      const v = this.rng.range(85, 125);
+      this.particles.push({
+        sprite: null,
+        shape: "spark",
+        color: i % 3 === 0 ? "#f2b632" : "#17171a",
+        gravity: 0,
+        pos: { x: at.x + Math.cos(a) * 3.4, y: at.y + Math.sin(a) * 3.4 },
+        vel: { x: Math.cos(a) * v, y: Math.sin(a) * v },
+        angle: a,
+        spin: 0,
+        size: this.rng.range(1, 1.35),
+        grow: 0,
+        age: 0,
+        life: this.rng.range(0.2, 0.28),
+      });
+    }
+  }
+
+  /** 礼炮喷出来的彩纸屑：朝 `dir` 喷出去，转眼慢下来，翻着个儿往下飘。 */
+  confetti(at: Vec2, dir: number, count = 26): void {
+    for (let i = 0; i < count; i += 1) {
+      const a = dir + this.rng.range(-0.5, 0.5);
+      const v = this.rng.range(130, 330);
+      this.particles.push({
+        sprite: null,
+        shape: "paper",
+        color: this.rng.pick(CONFETTI),
+        gravity: 135,
+        drag: 3.1,
+        pos: { x: at.x + this.rng.range(-1.5, 1.5), y: at.y + this.rng.range(-1.5, 1.5) },
+        vel: { x: Math.cos(a) * v, y: Math.sin(a) * v },
+        angle: this.rng.range(0, 6.28),
+        spin: this.rng.range(-7, 7),
+        size: this.rng.range(1.9, 3),
+        grow: 0,
+        age: 0,
+        life: this.rng.range(1.7, 2.9),
       });
     }
   }
@@ -751,7 +802,7 @@ export class Effects {
       const p = this.particles[i];
       p.age += dt;
       if (p.age < 0) continue;
-      const drag = p.shape ? 0.6 : 2.2;
+      const drag = p.drag ?? (p.shape ? 0.6 : 2.2);
       p.vel.x *= 1 - drag * dt;
       p.vel.y = p.vel.y * (1 - drag * dt) + (p.gravity ?? 4) * dt;
       p.pos.x += p.vel.x * dt;

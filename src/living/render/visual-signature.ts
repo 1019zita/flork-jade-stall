@@ -179,6 +179,14 @@ export class VisualSampler<S extends Stage = Stage> {
     this.point(geo.head.center);
     this.point(geo.head.top);
     this.keyParts.push(`${geo.contour.length}/${geo.eyes.length}/${geo.lids.length}`);
+    // 穿戴：固定的跟着头走（头已经登记了），这里记戴着什么、荡着的那截荡到哪儿了（量它的下端）。
+    for (const item of actor.outfit?.items ?? []) {
+      const { sprite, h, origin, hang } = item.spec;
+      this.keyParts.push(sprite);
+      if (!hang) continue;
+      const { o, y } = item.frame(geo.head);
+      this.point({ x: o.x + y.x * (h - origin.y), y: o.y + y.y * (h - origin.y) });
+    }
 
     // 影子（与合成器同一算法）：位置与大小。
     const floorY = actor.groundY();

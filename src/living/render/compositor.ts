@@ -13,6 +13,7 @@ import { MarksPainter } from "./marks-painter";
 import { paintLipDrop, paintSpin } from "./spin-painter";
 import { drawSprite } from "./sprite-draw";
 import type { ActorLayers, PaintKit, StagePainter } from "./stage-painter";
+import { paintOutfit } from "./wear-painter";
 
 /** 世界 → CSS 像素：css = world * scale + offset；设备像素再乘 dpr。 */
 export interface View {
@@ -180,7 +181,7 @@ export class Compositor<S extends Stage = Stage> {
   }
 
   /**
-   * 角色：腿 → 身后的手臂 → 身体（和戴着的眼镜）→ 身前的手臂。场景插手的地方见 {@link ActorLayers}。
+   * 角色：腿 → 身后的手臂 → 身体（和身上穿戴的、场景要戴在他头上的）→ 身前的手臂。场景插手的地方见 {@link ActorLayers}。
    * 擦嘴时右手在脸前，嘴角那滴彩虹画在身体和手之间。
    */
   private drawActor(
@@ -206,6 +207,7 @@ export class Compositor<S extends Stage = Stage> {
     const inFront = (side: Side) => geo.arms[side].front || (side === "R" && spin?.phase === "wipe");
     for (const side of SIDES) if (!skip(side) && !inFront(side)) arm(side);
     this.painter.body(ctx, geo, time);
+    if (actor.outfit) paintOutfit(ctx, actor.outfit, geo.head, this.sprites);
     worn?.();
     if (spin?.phase === "wipe") paintLipDrop(ctx, geo.head, spin.age);
     for (const side of SIDES) if (!skip(side) && inFront(side)) arm(side);
@@ -262,6 +264,11 @@ export class Compositor<S extends Stage = Stage> {
     }
     // 线宽、抖线、漫画标记（问号、汗滴、怒气、Zzz）都在身体周围一圈。
     add(fx0 - 26, fy0 - 30, fx1 + 26, fy1 + 6);
+    // 荡起来的领带会甩到身体外面。
+    for (const item of actor.outfit?.items ?? []) {
+      const b = item.box(geo.head);
+      add(b.x0 - 1, b.y0 - 1, b.x1 + 1, b.y1 + 1);
+    }
     // 头顶右上方的气泡：没有气泡也预留着，免得每冒一个气泡画布就要重新分配一次。
     const top = geo.head.top;
     // 气泡靠右时往左移，主角举石时上移，还要留出弹簧过冲的空间。
@@ -413,6 +420,18 @@ export class Compositor<S extends Stage = Stage> {
       ctx.beginPath();
       ctx.ellipse(p.pos.x, p.pos.y, p.size * 0.55, p.size * 0.8, Math.atan2(p.vel.y, p.vel.x) + Math.PI / 2, 0, Math.PI * 2);
       ctx.fill();
+    } else if (p.shape === "paper") {
+      // 彩纸屑：翻着个儿飘，转到侧面时只剩一条。
+      const w = p.size * Math.max(0.18, Math.abs(Math.cos(p.angle * 1.7 + p.life * 9)));
+      ctx.translate(p.pos.x, p.pos.y);
+      ctx.rotate(p.angle);
+      ctx.beginPath();
+      ctx.rect(-w / 2, -p.size * 0.36, w, p.size * 0.72);
+      ctx.fillStyle = p.color ?? "#f2c14b";
+      ctx.fill();
+      ctx.lineWidth = 0.28;
+      ctx.strokeStyle = "rgba(23, 23, 26, 0.75)";
+      ctx.stroke();
     } else {
       ctx.fillStyle = p.color ?? "#999";
       ctx.translate(p.pos.x, p.pos.y);

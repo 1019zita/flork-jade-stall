@@ -156,10 +156,17 @@ export function expr(ctx: ActorContext, id: ExpressionId): void {
   ctx.motor.setExpression(id);
 }
 
+/** 被拎着的脸：刚拎起来吓一跳，甩得快了发晕，不然就是担心。 */
+export function heldFace(motor: CharacterMotor): ExpressionId {
+  if (motor.heldSeconds < 0.55) return "shocked";
+  return motor.pivotSpeed > 420 ? "dizzy" : "worried";
+}
+
 /**
- * 所有动作共用的收尾：松手、道具归位、表情复原（场景那边要复原的由场景自己管）。被打断时同样执行。
+ * 主角的动作共用的收尾：松手、道具归位、表情复原（场景那边要复原的由场景自己管）。被打断时同样执行。
  * 别人手里的东西不碰：老板的动作被打断，买主手里的成品照样拿着。
  * 自己端着走的东西（Prop.carriedAt：去续杯的杯子）也不撒手：那只手收回身前接着端着，之后再放回去。
+ * 来访的人不用这个（场景是按主角的动作复原的），用 {@link settle}。
  */
 export function cleanup(ctx: ActorContext): void {
   const { motor, stage } = ctx;
@@ -186,17 +193,35 @@ export function cleanup(ctx: ActorContext): void {
   for (const prop of carried) carry(ctx, prop);
 }
 
-/** 端着：握紧，手停在身体局部的 `prop.carriedAt`（拿在手里、标了要端着走的东西；别的不管）。 */
-export function carry(ctx: ActorContext, prop: Prop): void {
+/**
+ * 端着：握紧，手停在身体局部的 `prop.carriedAt`（拿在手里、标了要端着走的东西；别的不管）。
+ * 大件（PropSpec.support）另一只手也托上去：远侧的手从胸前伸出来，跟着东西走。
+ */
+export function carry(ctx: ActorContext, prop: Prop, spring: SpringSpec = SPRING.hold): void {
+  const { motor, stage } = ctx;
   const side = prop.holder?.side;
-  if (!side || !prop.carriedAt || !prop.heldBy(ctx.motor)) return;
-  ctx.motor.override(gripOf(side), 1);
-  holdLocal(ctx, side, prop.carriedAt, SPRING.hold);
+  if (!side || !prop.carriedAt || !prop.heldBy(motor)) return;
+  motor.override(gripOf(side), 1);
+  holdLocal(ctx, side, prop.carriedAt, spring);
+  const { support } = prop.spec;
+  const free: Side = side === "L" ? "R" : "L";
+  if (!support || stage.allProps().some((p) => p.heldBy(motor, free))) return;
+  if (free === "L") motor.override("tuck", 1);
+  motor.override(gripOf(free), 1);
+  motor.setHandGoal(free, { kind: "world", at: () => prop.toWorld(support) }, SPRING.reach);
+}
+
+/** 拿上一件带来的东西（出场时就在手里）：端在身体局部的 `at`，之后走到哪儿端到哪儿。 */
+export function bringAlong(ctx: ActorContext, prop: Prop, at: Vec2, side: Side = "R", flip: 1 | -1 = 1): void {
+  prop.attach(ctx.motor, side, flip);
+  prop.carriedAt = { ...at };
+  carry(ctx, prop);
 }
 
 /**
- * 收尾但不撒手：表情、视线、朝向复原，空着的手放下；拿着东西的那只手接着拿着（握紧、手位不变）。
- * 来访的人演完一段、要带着买到的东西走出画面，就用这个代替 {@link cleanup}。
+ * 收尾但不撒手：表情、视线、朝向复原，空着的手放下；拿着东西的那只手接着拿着——标了怎么端着走的
+ * （Prop.carriedAt）收回身前端好，别的握紧、手位不变。
+ * 来访的人演完一段、要带着东西走出画面，就用这个代替 {@link cleanup}。
  */
 export function settle(ctx: ActorContext): void {
   const { motor, stage } = ctx;
@@ -207,10 +232,12 @@ export function settle(ctx: ActorContext): void {
   motor.talk(0);
   motor.clearOverrides();
   motor.setExpression("neutral");
+  const props = stage.allProps();
   for (const side of SIDES) {
-    if (stage.allProps().some((p) => p.heldBy(motor, side))) motor.override(gripOf(side), 1);
+    if (props.some((p) => p.heldBy(motor, side))) motor.override(gripOf(side), 1);
     else motor.releaseHand(side);
   }
+  for (const prop of props) carry(ctx, prop);
 }
 
 // ---------------------------------------------------------------------------
@@ -310,6 +337,20 @@ export function* doze(ctx: ActorContext): Script {
   }
 }
 
+/** 挥几下手（缺省近侧的），再放下来（只管手；说什么、朝哪边、收尾由外面管）。 */
+export function* waveHand(ctx: ActorContext, times = 5, side: Side = "R"): Script {
+  const { motor } = ctx;
+  // 上臂抬着，前臂绕着肘左右摆。
+  const [out, back] = side === "R" ? [{ x: 49, y: -66 }, { x: 39, y: -71 }] : [{ x: -48, y: -67 }, { x: -38, y: -73 }];
+  motor.override(spreadOf(side), 1);
+  for (let i = 0; i < times; i += 1) {
+    holdLocal(ctx, side, i % 2 === 0 ? out : back, SPRING.gesture);
+    yield 0.22;
+  }
+  motor.releaseHand(side);
+  yield 0.4;
+}
+
 /** 挥手打招呼。 */
 export function* wave(ctx: ActorContext, toward: Point): Script {
   const { motor, speech } = ctx;
@@ -318,15 +359,8 @@ export function* wave(ctx: ActorContext, toward: Point): Script {
     motor.lockFacing(at().x >= motor.root.x ? 1 : -1);
     motor.lookAt(at());
     expr(ctx, "happy");
-    motor.override("spreadR", 1);
     speech.say({ text: "hi!" }, 1.6);
-    for (let i = 0; i < 5; i += 1) {
-      // 上臂抬着，前臂绕着肘左右摆。
-      holdLocal(ctx, "R", i % 2 === 0 ? { x: 49, y: -66 } : { x: 39, y: -71 }, SPRING.gesture);
-      yield 0.22;
-    }
-    motor.releaseHand("R");
-    yield 0.4;
+    yield* waveHand(ctx);
   } finally {
     cleanup(ctx);
   }

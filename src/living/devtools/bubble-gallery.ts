@@ -19,7 +19,7 @@ import { StallPainter } from "../render/stall-painter";
 
 interface BubbleEntry {
   id: string;
-  group: "A · 手绘图标" | "B · 手写台词" | "C · 玉料特写" | "D · 工位台词";
+  group: "A · 手绘图标" | "B · 手写台词" | "C · 玉料特写" | "D · 工位台词" | "E · 串门台词";
   title: string;
   note: string;
   content: { sprite?: BubbleSprite; text?: BubbleText; piece?: "cut" | "product" };
@@ -76,6 +76,18 @@ export const ENTRIES: readonly BubbleEntry[] = [
   { id: "#47", group: "D · 工位台词", title: "deadline!", note: "来访：快到点了", content: { text: "deadline!" } },
   { id: "#48", group: "D · 工位台词", title: "one sec…", note: "来访：等我一下", content: { text: "one sec…" } },
   { id: "#49", group: "D · 工位台词", title: "bye!", note: "来访：走了", content: { text: "bye!" } },
+  { id: "#50", group: "E · 串门台词", title: "cheers!", note: "碰杯", content: { text: "cheers!" } },
+  { id: "#51", group: "E · 串门台词", title: "help…", note: "抱着笔记本求助", content: { text: "help…" } },
+  { id: "#52", group: "E · 串门台词", title: "easy~", note: "三两下修好了", content: { text: "easy~" } },
+  { id: "#53", group: "E · 串门台词", title: "yes!!", note: "答应去吃饭", content: { text: "yes!!" } },
+  { id: "#54", group: "E · 串门台词", title: "yay!", note: "庆祝上线", content: { text: "yay!" } },
+  { id: "#55", group: "E · 串门台词", title: "one more…", note: "又抱来一摞文件", content: { text: "one more…" } },
+  { id: "#56", group: "E · 串门台词", title: "high five!", note: "路过击掌", content: { text: "high five!" } },
+  { id: "#57", group: "E · 串门台词", title: "psst!", note: "扔纸飞机", content: { text: "psst!" } },
+  { id: "#58", group: "E · 串门台词", title: "so full~", note: "吃完饭回来", content: { text: "so full~" } },
+  { id: "#59", group: "E · 串门台词", title: "carry on", note: "老板看完了", content: { text: "carry on" } },
+  { id: "#60", group: "E · 串门台词", title: "let go!", note: "来的人被拎起来", content: { text: "let go!" } },
+  { id: "#61", group: "E · 串门台词", title: "typo!", note: "一眼看出写错了", content: { text: "typo!" } },
 ];
 
 export function makeSamplePiece(kind: "cut" | "product", id: ResultId = "imperial_round"): JadePiece {

@@ -33,15 +33,24 @@ export type Drink = "coffee" | "tea";
 export const MUG_SIPS = 4;
 /** 刚倒的一杯多久凉透、不再冒热气（秒）。 */
 const COOLS_IN = 260;
-/** 手指穿过杯柄的地方、杯口靠他那一侧的沿、杯口正中（贴图像素）。 */
+/** 手指穿过杯柄的地方、杯口靠他那一侧的沿、对面那一侧的沿、杯口正中、杯底正中（贴图像素）。 */
 const MUG_GRIP: Vec2 = { x: 114, y: 60 };
 const MUG_RIM: Vec2 = { x: 5, y: 9 };
+const MUG_FAR_RIM: Vec2 = { x: 97, y: 9 };
 const MUG_TOP: Vec2 = { x: 51, y: 9 };
+const MUG_BASE: Vec2 = { x: 51, y: 103 };
 const MUG_SIZE: Vec2 = { x: 129, y: 115 };
 /** 洒出来的颜色。 */
 export const DRINK_COLOR: Readonly<Record<Drink, string>> = { coffee: "rgba(112, 70, 42, 0.95)", tea: "rgba(188, 122, 50, 0.92)" };
-/** 每种喝的一张贴图（SpriteStore 里的键）。 */
-export const MUG_SPRITES: Readonly<Record<Drink, string>> = { coffee: "officeMug", tea: "officeMugTea" };
+/** 一只杯子长什么样：每种喝的一张贴图（SpriteStore 里的键），几张图里杯柄、杯口都在同样的位置。 */
+export type MugLook = Readonly<Record<Drink, string>>;
+/** 他桌上的白杯子。 */
+export const MUG_SPRITES: MugLook = { coffee: "officeMug", tea: "officeMugTea" };
+/** 同事自己的蓝杯子，画着颗星。 */
+export const STAR_MUG: MugLook = { coffee: "officeMugStar", tea: "officeMugStar" };
+
+/** 杯底正中站在桌面几何的那一点上时，它在贴图里的位置（和 spec.home 是同一种摆法）。 */
+const MUG_FOOT: Vec2 = { x: 50.6, y: 102.9 };
 
 export class Mug extends Prop {
   drink: Drink = "coffee";
@@ -51,17 +60,17 @@ export class Mug extends Prop {
   heat = 1;
   private readonly looks: Partial<Record<Drink, Sprite | null>> = {};
 
-  constructor() {
+  constructor(private readonly look: MugLook = MUG_SPRITES) {
     super({
       id: "mug",
-      sprite: MUG_SPRITES.coffee,
+      sprite: look.coffee,
       scale: ART_SCALE,
       grip: MUG_GRIP,
       axis: 0,
       home: homeOf(OFFICE_SET.mug.bottom, -5.06, -10.29, MUG_GRIP),
       homeAngle: 0,
       holdAim: 0,
-      points: { top: MUG_TOP, tip: MUG_RIM, center: { x: 50, y: 60 } },
+      points: { top: MUG_TOP, tip: MUG_RIM, center: { x: 50, y: 60 }, base: MUG_BASE, handle2: MUG_GRIP },
       extent: [
         { x: 0, y: 0 },
         { x: MUG_SIZE.x, y: 0 },
@@ -71,8 +80,8 @@ export class Mug extends Prop {
     });
   }
 
-  dress(store: SpriteStore): void {
-    for (const drink of Object.keys(MUG_SPRITES) as Drink[]) this.looks[drink] = store.get(MUG_SPRITES[drink]);
+  override dress(store: SpriteStore): void {
+    for (const drink of Object.keys(this.look) as Drink[]) this.looks[drink] = store.get(this.look[drink]);
     this.sprite = this.looks[this.drink] ?? null;
   }
 
@@ -96,15 +105,24 @@ export class Mug extends Prop {
     this.sprite = this.looks[drink] ?? this.sprite;
     this.sips = MUG_SIPS;
     this.heat = 1;
-    if (this.gone) this.teleport(this.spec.home, this.spec.homeAngle);
+    if (this.gone) {
+      this.grip = { ...this.spec.grip };
+      this.teleport(this.spec.home, this.spec.homeAngle);
+    }
     this.gone = false;
+  }
+
+  /** 松了手就放回他桌上放杯子的老地方（不管现在握的是杯子的哪儿）。 */
+  standOnDesk(): void {
+    this.rest = this.restFor(OFFICE_SET.mug.bottom, 0, MUG_FOOT);
+    this.restAngle = 0;
   }
 
   /** 被甩飞了：桌上、手里都没有了，等他再去倒一杯。返回飞出去的那只长什么样（scene/effects.ts 的小东西）。 */
   fly(): LitterSpec {
     this.detach();
     this.gone = true;
-    return { sprite: MUG_SPRITES[this.drink], kind: "block", w: MUG_SIZE.x * ART_SCALE, h: MUG_SIZE.y * ART_SCALE, lies: 1, weight: 0 };
+    return { sprite: this.look[this.drink], kind: "block", w: MUG_SIZE.x * ART_SCALE, h: MUG_SIZE.y * ART_SCALE, lies: 1, weight: 0 };
   }
 
   /**
@@ -112,8 +130,19 @@ export class Mug extends Prop {
    * 杯口都贴着嘴，不用逐帧调坐标。
    */
   handForSip(lips: Vec2): Vec2 {
-    const arm = rotate({ x: (MUG_GRIP.x - MUG_RIM.x) * ART_SCALE, y: (MUG_GRIP.y - MUG_RIM.y) * ART_SCALE }, this.angle);
-    return { x: lips.x + arm.x, y: lips.y + arm.y };
+    return this.handFor(MUG_RIM, lips);
+  }
+
+  /** 手在哪儿，杯口朝着对面那一侧的沿才正好碰在 `at` 上：两个人都朝同一点碰过去，杯子就碰在一起。 */
+  handForClink(at: Vec2): Vec2 {
+    return this.handFor(MUG_FAR_RIM, at);
+  }
+
+  /** 手在哪儿，图上的 `point` 才正好在 `at`（拿法、转角、朝哪边都按现在的）。 */
+  private handFor(point: Vec2, at: Vec2): Vec2 {
+    const mirror = Math.sign(this.fx) || 1;
+    const arm = rotate({ x: (this.grip.x - point.x) * ART_SCALE * mirror, y: (this.grip.y - point.y) * ART_SCALE }, this.angle);
+    return { x: at.x + arm.x, y: at.y + arm.y };
   }
 
   override update(dt: number, hand: Vec2 | null, facing: number): void {

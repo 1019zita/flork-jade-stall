@@ -1,6 +1,6 @@
 import { Dyn1 } from "../core/dynamics";
 import { clamp, clamp01 } from "../core/math";
-import type { Rng } from "../core/random";
+import { noise1, type Rng } from "../core/random";
 
 /**
  * 工位上的活（不含动作）：手头这张工单写到哪儿了、报了什么错、改对没有，以及他有多累、咖啡还顶不顶用。
@@ -55,6 +55,9 @@ const GLOW: Readonly<Record<ScreenMood, readonly [number, number, number]>> = {
   fixed: [118, 232, 146],
 };
 const GLOW_LEVEL: Readonly<Record<ScreenMood, number>> = { code: 0.55, error: 0.72, fixed: 0.72 };
+/** 摸鱼时屏幕上放着片子：暖色，忽明忽暗。 */
+const SLACK_GLOW = [255, 190, 104] as const;
+const SLACK_LEVEL = 0.62;
 /** 他睡着、没人动键盘这么久以后，屏幕暗下来（秒），暗到几成。 */
 const DIM_AFTER = 14;
 const DIM_LEVEL = 0.42;
@@ -69,8 +72,9 @@ export class OfficeWork {
   tries = 0;
   /** 有思路了：下一次准能改对。 */
   idea = false;
-  /** 交了几张工单。 */
+  /** 交了几张工单，上一张是多久以前交的（秒）。 */
   shipped = 0;
+  sinceShip = Number.POSITIVE_INFINITY;
   mood: ScreenMood = "code";
 
   /** 困意、咖啡劲（0–1）。 */
@@ -78,10 +82,13 @@ export class OfficeWork {
   caffeine = 0.12;
   /** 正趴着睡：困意在退（动作里设，收尾时清掉）。 */
   asleep = false;
+  /** 正摸鱼：屏幕上放着片子（见 {@link slack}）。 */
+  slacking = false;
 
   private readonly tint: readonly [Dyn1, Dyn1, Dyn1];
   private readonly light = new Dyn1({ f: 2.4, z: 0.8, r: 0 }, GLOW_LEVEL.code);
   private fixedLeft = 0;
+  private clock = 0;
   private sinceSip = 0;
   private sinceStroke = 0;
 
@@ -179,6 +186,7 @@ export class OfficeWork {
   /** 交掉这张，抽下一张。 */
   ship(): void {
     this.shipped += 1;
+    this.sinceShip = 0;
     this.ticket = this.draw(false);
     this.written = 0;
     this.solved = 0;
@@ -189,9 +197,30 @@ export class OfficeWork {
     this.light.kick(2.2);
   }
 
+  /** 同事又撂下一摞活：手头这张工单多出 `lines` 行。 */
+  pileOn(lines: number): void {
+    this.ticket = { lines: this.ticket.lines + lines, bugs: this.ticket.bugs };
+  }
+
+  /** 眼下这个 bug 他自己改不出来了（有人正赶来指给他看）；没报错就现在报一个。 */
+  stump(): void {
+    if (!this.bug) this.raise();
+    const { lines, bugs } = this.ticket;
+    this.ticket = { lines, bugs: bugs.map((bug, i) => (i === this.solved ? { ...bug, stubborn: true } : bug)) };
+  }
+
   // ------------------------------------------------------------------
   // 他的状态
   // ------------------------------------------------------------------
+
+  /** 开始、不再摸鱼。收起来的时候是“啪”地一下切回代码的，不慢慢变。 */
+  slack(on: boolean): void {
+    if (this.slacking === on) return;
+    this.slacking = on;
+    if (on) return;
+    this.tint.forEach((channel, i) => channel.reset(GLOW[this.mood][i]));
+    this.light.kick(3);
+  }
 
   /** 该喝一口了：有点困、咖啡劲过了、离上一口够久。 */
   get thirsty(): boolean {
@@ -229,8 +258,10 @@ export class OfficeWork {
 
   /** 每个固定步长一次。`working`：他在工位上醒着（困意在涨）。 */
   tick(dt: number, working: boolean): void {
+    this.clock += dt;
     this.sinceSip += dt;
     this.sinceStroke += dt;
+    this.sinceShip += dt;
     this.caffeine *= Math.pow(0.5, dt / CAFFEINE_HALF_LIFE);
     if (this.asleep) this.fatigue = Math.max(0, this.fatigue - dt * REST_RATE);
     else if (working) this.fatigue = clamp01(this.fatigue + (dt / TIRED_IN) * (1 - CAFFEINE_HOLD * this.caffeine));
@@ -239,8 +270,13 @@ export class OfficeWork {
       this.fixedLeft -= dt;
       if (this.fixedLeft <= 0) this.mood = "code";
     }
-    const goal = GLOW[this.mood];
+    const goal = this.slacking ? SLACK_GLOW : GLOW[this.mood];
     this.tint.forEach((channel, i) => channel.step(dt, goal[i]));
+    if (this.slacking) {
+      // 片子一个镜头接一个镜头地切：亮度一格一格地跳。
+      this.light.step(dt, SLACK_LEVEL + 0.3 * noise1(Math.floor(this.clock * 5) * 1.7, 41));
+      return;
+    }
     const dim = this.asleep && this.sinceStroke > DIM_AFTER;
     this.light.step(dt, GLOW_LEVEL[this.mood] * (dim ? DIM_LEVEL : 1));
   }

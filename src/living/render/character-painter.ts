@@ -46,6 +46,9 @@ function strokeStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, color: stri
   strokePolyline(ctx, stroke.points, stroke.width, color);
 }
 
+/** 两只手臂的抖动各用各的噪声。 */
+const ARM_SALT: Readonly<Record<Side, number>> = { L: 211, R: 223 };
+
 /** 绘制 Flork 的各个层；场景合成器决定层之间夹哪些道具（桌子、手持物）。 */
 export class CharacterPainter {
   style: InkStyle = { ...DEFAULT_INK };
@@ -64,20 +67,26 @@ export class CharacterPainter {
    * 坐着时腿线压在凳子的轮廓线上，有了衬边两套线才分得开；画在别处会在桌面背景上露白边，所以不画。
    */
   legHalo(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, time: number): void {
+    this.halo(ctx, geo, geo.legs.L, 101, time);
+    this.halo(ctx, geo, geo.legs.R, 103, time);
+  }
+
+  /** 手臂的纸色衬边：黑线伸到深色的东西（显示器）前面时垫上它，才看得清手在比划什么。由场景画在那件东西的范围里。 */
+  armHalo(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, side: Side, time: number): void {
+    this.halo(ctx, geo, geo.arms[side], ARM_SALT[side], time);
+  }
+
+  /** 顺着手、腿的线（连同抖动）描一遍粗一圈的纸色。 */
+  private halo(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, limb: LimbGeometry, salt: number, time: number): void {
     const frame = this.frame(time);
     const amp = this.style.boil * geo.head.scale;
     prepare(ctx);
-    ([
-      [geo.legs.L, 101],
-      [geo.legs.R, 103],
-    ] as const).forEach(([limb, salt]) => {
-      strokePolyline(ctx, wobblePoints(limb.points, null, amp, frame, salt), geo.lineWidth * 2.7, this.style.paper);
-      for (const [a, b] of limb.tips) strokePolyline(ctx, wobblePoints([a, b], null, amp * 0.6, frame, salt + 5), geo.lineWidth * 2.6, this.style.paper);
-    });
+    strokePolyline(ctx, wobblePoints(limb.points, null, amp, frame, salt), geo.lineWidth * 2.7, this.style.paper);
+    for (const [a, b] of limb.tips) strokePolyline(ctx, wobblePoints([a, b], null, amp * 0.6, frame, salt + 5), geo.lineWidth * 2.6, this.style.paper);
   }
 
   arm(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, side: Side, time: number): void {
-    this.limb(ctx, geo, geo.arms[side], side === "L" ? 211 : 223, time);
+    this.limb(ctx, geo, geo.arms[side], ARM_SALT[side], time);
   }
 
   private limb(ctx: CanvasRenderingContext2D, geo: CharacterGeometry, limb: LimbGeometry, salt: number, time: number): void {

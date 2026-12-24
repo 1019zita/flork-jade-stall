@@ -2,9 +2,10 @@ import type { Vec2 } from "../core/math";
 import type { Box } from "./props";
 import type { ScreenBounds } from "./stage";
 
-/** 气泡图集在 SpriteStore 里的键：两个形态共用的（bubble_atlas.png）、工位自己的（office_bubbles.png）。 */
+/** 气泡图集在 SpriteStore 里的键：两个形态共用的（bubble_atlas.png）、工位自己的（office_bubbles.png）、同事来串门时说的（visitor_bubbles.png）。 */
 const SHARED_ATLAS = "bubbleAtlas";
 const OFFICE_ATLAS = "officeBubbles";
+const VISITOR_ATLAS = "visitorBubbles";
 
 /** 图集上的源矩形、尾尖（均为像素）和弹出稳定后的显示宽度（世界单位）。 */
 function cell(x: number, y: number, right: number, bottom: number, tipX: number, tipY: number, width: number, atlas: string = SHARED_ATLAS) {
@@ -65,6 +66,19 @@ export const WORD_BUBBLES = {
   "deadline!": cell(528, 633, 773, 829, 540, 827, 46, OFFICE_ATLAS),
   "one sec…": cell(789, 633, 1036, 827, 803, 825, 44, OFFICE_ATLAS),
   "bye!": cell(1050, 633, 1295, 829, 1061, 827, 36, OFFICE_ATLAS),
+  // 同事来串门时说的。
+  "cheers!": cell(6, 6, 232, 191, 21, 190, 40, VISITOR_ATLAS),
+  "help…": cell(248, 6, 474, 191, 264, 190, 38, VISITOR_ATLAS),
+  "easy~": cell(490, 6, 717, 192, 506, 190, 38, VISITOR_ATLAS),
+  "yes!!": cell(732, 6, 959, 191, 748, 190, 38, VISITOR_ATLAS),
+  "yay!": cell(6, 207, 232, 393, 21, 391, 38, VISITOR_ATLAS),
+  "one more…": cell(248, 207, 476, 393, 265, 392, 46, VISITOR_ATLAS),
+  "high five!": cell(490, 207, 720, 394, 508, 392, 46, VISITOR_ATLAS),
+  "psst!": cell(732, 207, 959, 393, 748, 391, 38, VISITOR_ATLAS),
+  "so full~": cell(6, 408, 233, 597, 21, 595, 42, VISITOR_ATLAS),
+  "carry on": cell(248, 408, 476, 597, 264, 595, 44, VISITOR_ATLAS),
+  "let go!": cell(490, 408, 718, 597, 505, 595, 42, VISITOR_ATLAS),
+  "typo!": cell(732, 408, 959, 597, 748, 595, 38, VISITOR_ATLAS),
 } as const;
 
 export const DETAIL_BUBBLES = {

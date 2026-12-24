@@ -2,7 +2,7 @@ import { Dyn1, Dyn2, SPRING } from "../core/dynamics";
 import { add, rotate, sub, wrapAngle, type Vec2 } from "../core/math";
 import type { CharacterMotor } from "../motion/motor";
 import type { Side } from "../rig/flork-model";
-import type { Sprite } from "../render/images";
+import type { Sprite, SpriteStore } from "../render/images";
 
 /** 台面工具（固定集合）。玉料工件是动态生成的 `JadePiece`，也继承 `Prop`。 */
 export type ToolId = "flashlight" | "magnifier" | "cutter" | "marker" | "spray" | "grinder" | "tray";
@@ -25,6 +25,8 @@ export interface PropSpec {
   stowed?: boolean;
   /** 被拿着且没有指定瞄准方向时，前方的默认局部角度（面朝 +x）。 */
   holdAim: number;
+  /** 两只手端着走的大件（一摞文件、摊开的笔记本）：另一只手托在哪儿（图像像素），见 motion/action-library.ts 的 carry。 */
+  support?: Vec2;
   /** 特征点（图像像素）：光源、镜片中心、石头中心等。 */
   points: Partial<Record<"lens" | "center" | "top" | "tip" | "nozzle" | "handle2" | "blade" | "seat" | "base", Vec2>>;
   /** 镜片半径（图像像素）。 */
@@ -162,6 +164,11 @@ export class Prop {
     this.lift = this.riseSpeed = 0;
     this.posDyn.reset(pos);
     this.angleDyn.reset(angle);
+  }
+
+  /** 配上贴图（没有贴图的不用管）。 */
+  dress(store: SpriteStore): void {
+    this.sprite = this.spec.sprite ? store.get(this.spec.sprite) : null;
   }
 
   get held(): boolean {

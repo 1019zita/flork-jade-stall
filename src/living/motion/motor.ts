@@ -526,6 +526,15 @@ export class CharacterMotor {
     this.seatGoal = { ...at };
   }
 
+  /** 座位横着挪 `dx`，人（连同正在滑的目标）跟着挪：转椅转向时坐的地方绕着底座换到另一边。不是滑，身子不晃。 */
+  shiftSeat(dx: number): void {
+    if (!this.seat || dx === 0) return;
+    this.seat.x += dx;
+    if (!this.seatGoal) return;
+    this.seatGoal.x += dx;
+    this.seatSlide.shift({ x: dx, y: 0 });
+  }
+
   /** 直接坐在凳面 `at` 上（启动时的初始状态，不跳）。 */
   seatAt(at: Vec2): void {
     this.mode = "ground";

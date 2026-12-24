@@ -39,20 +39,25 @@ export interface ChairPose {
   psi: number;
   /** 靠背后仰（弧度）。 */
   recline: number;
+  /**
+   * 椅子转到哪边了：1 朝着桌子，-1 转过去背对着桌子（身后来了人），中间值是正在转。
+   * 和角色转身同一套画法：绕底座中心左右翻面（贴图只有朝着桌子的这一张）。
+   */
+  turn: number;
 }
 
 /**
  * 家的位置就是敲键盘的距离：两条胳膊差不多平行地伸向键盘，肘弯成舒舒服服的一个角，正好悬在桌沿上面一点。
  * 再近，胳膊折得太紧、肘掉到桌沿底下；再远，就得伸直了去够。
  */
-export const CHAIR_HOME: ChairPose = { x: -42, z: 19.5, psi: deg(5), recline: 0.06 };
+export const CHAIR_HOME: ChairPose = { x: -42, z: 19.5, psi: deg(5), recline: 0.06, turn: 1 };
 /** 坐下时身体底边中点落在座面中心往前这么远处。 */
 const SIT_FORWARD = 6;
 
-/** 转椅从家的位置沿它面朝的方向滑了 `roll`（正数往桌子靠，负数往后退），靠背后仰 `recline`。 */
-export function rolledChair(roll: number, recline = CHAIR_HOME.recline): ChairPose {
+/** 转椅从家的位置往桌子滑了 `roll`（负数往后退），靠背后仰 `recline`，转到 `turn`。 */
+export function rolledChair(roll: number, recline = CHAIR_HOME.recline, turn = 1): ChairPose {
   const { x, z, psi } = CHAIR_HOME;
-  return { x: x + roll * Math.cos(psi), z: z + roll * Math.sin(psi), psi, recline };
+  return { x: x + roll * Math.cos(psi), z: z + roll * Math.sin(psi), psi, recline, turn };
 }
 
 /** 转椅滑过 1 个单位，坐着的人在屏幕上横着挪多少。 */
@@ -63,10 +68,16 @@ export function chairBase(chair: ChairPose): Vec2 {
   return pj(chair.x, 0, chair.z);
 }
 
-/** 坐在这把椅子上时身体底边中点的三维位置。 */
+/** 坐在朝着桌子的这把椅子上时身体底边中点的三维位置（椅子转过去以后见 {@link SIT_ACROSS}）。 */
 export function seatPoint(chair: ChairPose): Vec3 {
   return { x: chair.x + SIT_FORWARD * Math.cos(chair.psi), y: SEAT_HEIGHT, z: chair.z + SIT_FORWARD * Math.sin(chair.psi) };
 }
+
+/** 坐着的人在底座中心前面多远（屏幕上横着量）：他面朝哪边，就在哪边。 */
+export const SIT_ACROSS = OFFICE_CAMERA.project(seatPoint(CHAIR_HOME)).x - chairBase(CHAIR_HOME).x;
+
+/** 椅子转到 `turn` 时左右翻面的系数：正转到侧面时压得再扁也留一条边。 */
+export const chairFlip = (turn: number): number => (Math.abs(turn) < 0.08 ? (turn < 0 ? -0.08 : 0.08) : turn);
 
 /**
  * 桌上的一个位置，按屏幕上的横向位置和纵深给：`across` 是离桌子左前角（三维原点）往右多远（屏幕 x），
