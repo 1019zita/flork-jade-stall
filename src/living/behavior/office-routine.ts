@@ -29,7 +29,7 @@ const isPerformable = (name: string): name is OfficePerformable => (OFFICE_PERFO
 
 /**
  * 工位上的活。不是固定的流程，是看眼下的状态挑（{@link OfficeRoutine.next}）：
- * 手里还端着杯子（被打断了）就接着喝、接着去续，要么先放好；眼镜用完了摘掉；困得不行、又没人理就趴下睡；困了喝口咖啡（空了去续）；
+ * 手里还端着杯子（被打断了）就接着喝、接着去续，要么先放好；眼镜用完了摘掉；困得不行、又没人理就趴下睡；困了喝口咖啡（空了去续；有同事在就先忍着）；
  * 报错了改 bug（要凑近看的戴眼镜）；写完了交工单；都没有就接着写代码。
  */
 export type OfficeStep = "putBack" | "glassesOff" | "nap" | "refill" | "sip" | "debug" | "fix" | "ship" | "code";
@@ -69,9 +69,12 @@ export class OfficeRoutine implements Routine<OfficeStep> {
     const { work, mug, glasses } = stage;
     if (mug.heldBy(motor)) return mug.empty ? "refill" : work.thirsty ? "sip" : "putBack";
     const { bug } = work;
+    // 有同事在（或者正走过来）：不趴下睡，也不走开。
+    const company = stage.company?.busy ?? false;
+    const dry = mug.gone || mug.empty;
     if (glasses.worn && !bug?.hard) return "glassesOff";
-    if (work.exhausted && this.quiet > QUIET) return "nap";
-    if (work.thirsty) return mug.gone || mug.empty ? "refill" : "sip";
+    if (work.exhausted && this.quiet > QUIET && !company) return "nap";
+    if (work.thirsty && !(dry && company)) return dry ? "refill" : "sip";
     if (bug) return bug.hard ? "debug" : "fix";
     return work.done ? "ship" : "code";
   }

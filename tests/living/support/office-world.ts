@@ -2,6 +2,8 @@ import { Brain, type Senses } from "../../../src/living/behavior/brain";
 import { OfficeAntics } from "../../../src/living/behavior/office-antics";
 import { OfficeRoutine } from "../../../src/living/behavior/office-routine";
 import { Actor } from "../../../src/living/cast/actor";
+import { Director } from "../../../src/living/cast/director";
+import { officeVisits } from "../../../src/living/cast/office-visits";
 import { distanceToPolyline, pointInPolygon, type Vec2 } from "../../../src/living/core/math";
 import { Rng } from "../../../src/living/core/random";
 import { actorContext } from "../../../src/living/motion/action-library";
@@ -12,15 +14,16 @@ import { Effects } from "../../../src/living/scene/effects";
 import { OFFICE_FRONT_FLOOR_Y, OfficeScene } from "../../../src/living/scene/office-scene";
 import type { ActorHit, ScreenBounds } from "../../../src/living/scene/stage";
 
-/** 没有画面的工位：场景、主角、大脑、特效照应用里的顺序一步步推进。 */
+/** 没有画面的工位：场景、主角、大脑、来访的导演、特效照应用里的顺序一步步推进。 */
 
 export const DT = 1 / 120;
 /** 全屏：屏幕比工位宽得多，屏幕地面就是前排。 */
 export const SCREEN: ScreenBounds = { left: -300, right: 520, top: -160, floor: OFFICE_FRONT_FLOOR_Y };
 
-export function makeWorld(seed = 7, o: { screen?: boolean; autonomy?: boolean; seated?: boolean } = {}) {
+/** `screen`：全屏（true 是 {@link SCREEN}，也可以给一块别的）。导演缺省歇着（不自己安排来访），要演哪场用 `director.stageVisit`。 */
+export function makeWorld(seed = 7, o: { screen?: boolean | ScreenBounds; autonomy?: boolean; seated?: boolean } = {}) {
   const scene = new OfficeScene(seed);
-  if (o.screen) scene.screen = { ...SCREEN };
+  if (o.screen) scene.screen = { ...(o.screen === true ? SCREEN : o.screen) };
   const home = scene.home;
   const motor = new CharacterMotor(scene.environment(), { x: home.x, y: home.floorY - GROUND_OFFSET }, { facing: home.facing, seed });
   if (o.seated ?? true) motor.seatAt(scene.seat());
@@ -30,6 +33,8 @@ export function makeWorld(seed = 7, o: { screen?: boolean; autonomy?: boolean; s
   const ctx = actorContext(host, scene, effects, rng);
   const brain = new Brain(ctx, new OfficeRoutine(ctx), (host) => new OfficeAntics(ctx, host));
   brain.autonomy = o.autonomy ?? true;
+  const director = new Director(ctx, brain, officeVisits(scene), seed * 7919 + 13);
+  director.enabled = false;
   motor.events.landed = (impact) => brain.landed(impact);
   // 和应用里一样：身体轮廓 + 四肢。
   const hit: ActorHit = {
@@ -52,13 +57,23 @@ export function makeWorld(seed = 7, o: { screen?: boolean; autonomy?: boolean; s
     for (let i = 0; i < n; i += 1) {
       time += DT;
       brain.update(DT, senses);
+      director.update(DT);
       host.step(DT);
+      for (const visitor of director.visitors) visitor.step(DT);
       scene.update(DT, motor);
       effects.update(DT, scene.bounds());
       each?.();
     }
   };
-  const frame = (): Frame<OfficeScene> => ({ host, visitors: [], stage: scene, effects, time, debug: false });
+  const frame = (): Frame<OfficeScene> => ({ host, visitors: director.visitors, stage: scene, effects, time, debug: false });
+  /** 和应用里拖工位一样：世界整体平移，站在屏幕地面上的人（来访的、被扔到前排的主角）留在屏幕原地。 */
+  const dragSet = (dWorld: number): void => {
+    const s = scene.screen!;
+    scene.screen = { ...s, left: s.left - dWorld, right: s.right - dWorld };
+    effects.shiftX(-dWorld);
+    director.shiftX(-dWorld);
+    if (!scene.carriesHost(motor)) motor.shiftX(-dWorld);
+  };
   /** 拎着头拖到 `to`（分 `steps` 步），然后松手。 */
   const throwTo = (to: Vec2, steps = 90): void => {
     const head = { ...motor.geometry.head.top };
@@ -94,5 +109,5 @@ export function makeWorld(seed = 7, o: { screen?: boolean; autonomy?: boolean; s
     }
     return t;
   };
-  return { scene, motor, host, brain, effects, ctx, senses, hit, step, frame, throwTo, swing };
+  return { scene, motor, host, brain, director, effects, ctx, senses, hit, step, frame, throwTo, swing, dragSet };
 }

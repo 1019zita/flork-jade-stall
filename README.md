@@ -68,6 +68,7 @@
 
 - **营业**：13 种结果分支可以单独挑出来看样张（原石 → 打灯 → 擦窗 → 切开 → 每种成品）；点一下，它就当场换成这块料。还能指定做成什么、一步步推营业流程，或者快进 ×6 看它一口气做完。
 - **闲置**：吹口哨、伸懒腰、晃腿、打瞌睡……和营业分开放。
+- **来客**：买主多久来一次（可以勿扰），也可以现在就叫一位来。来的人也能戳、能拎、能扔。
 - **表情**：十几种表情随便换。
 - **设置**：像素风、线条抖动、省电开关，还有运行状态。
 
@@ -140,7 +141,7 @@ pnpm package:mac
 | `?jade` | 13 种料从看石、开窗、切面到成品的对照表 |
 | `?style=pixel` | 像素风 |
 | `?debug` | 显示骨架和命中框 |
-| `?form=office` | 程序员工位（B 形态，还在做：它自己写代码、改 bug、喝咖啡、趴桌上睡，来访的同事还没有） |
+| `?form=office` | 程序员工位（B 形态，还在做：它自己写代码、改 bug、喝咖啡、趴桌上睡，隔几分钟有同事来串门） |
 
 ## 目录
 
@@ -149,6 +150,7 @@ src/living/
   rig/        身体：参数 → 几何（有肘的手臂、软管腿，膝盖朝嘴那边弯）
   motion/     运动：二阶动力学、重心、手脚目标、动作协程、表情
   behavior/   大脑：无聊、困、被戳了几下 → 接下来干嘛
+  cast/       台上的人：导演、买主、来串门的同事和他们的戏
   jade/       玉料：单次抽样、13 种结果、19 道配方、成品形状
   scene/      摊位、工位、道具、凳子、特效
   render/     Canvas 画家，外加省电用的“画面签名”
@@ -172,7 +174,7 @@ assets/props/ 道具图和气泡贴图
 ## 许可证
 
 - 代码：[MIT](LICENSE)
-- `assets/props/` 里的道具图和气泡贴图采用 [CC BY-NC 4.0](assets/props/LICENSE.md)，可以转载、改编，请注明出处，不可商用。
+- `assets/props/` 里的道具图和气泡贴图、`assets/office/` 里的工位布景和配件采用 CC BY-NC 4.0（[摊位的](assets/props/LICENSE.md)、[工位的](assets/office/LICENSE.md)），可以转载、改编，请注明出处，不可商用。
 
 ---
 
@@ -190,4 +192,4 @@ assets/props/ 道具图和气泡贴图
 - Nothing is pre-drawn: the body is a set of parameters simulated at 120 Hz and drawn on a canvas every frame. Each stone is sampled once, so the flashlight glow, the window, the cut face and the finished piece always agree.
 - Developers can run `pnpm install && pnpm tauri dev` with Node 24, pnpm and Rust.
 
-Code is MIT. The props and speech balloons in `assets/props/` are CC BY-NC 4.0.
+Code is MIT. The artwork in `assets/props/` and `assets/office/` is CC BY-NC 4.0.

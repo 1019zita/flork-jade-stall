@@ -1,5 +1,7 @@
 import { OfficeAntics } from "../behavior/office-antics";
 import { OfficeRoutine, type OfficePerformable } from "../behavior/office-routine";
+import { officeVisits } from "../cast/office-visits";
+import type { IdleGroup } from "../devtools/dev-panel";
 import { OFFICE_SPRITES } from "../render/office-art";
 import { OfficePainter } from "../render/office-painter";
 import { OfficeScene } from "../scene/office-scene";
@@ -49,6 +51,30 @@ const OFFICE_PACES: readonly VisitPace[] = [
   { id: "busy", label: "热闹", timing: { first: 20, between: [40, 90] } },
 ];
 
+/** 控制台来客页：现在就叫谁来（名字是 cast/office-visits.ts 里那几场的 name）。 */
+const OFFICE_VISIT_MENU: readonly IdleGroup[] = [
+  {
+    title: "来串门",
+    actions: [
+      ["coffee", "送咖啡"],
+      ["cheers", "碰杯"],
+      ["highfive", "路过击掌"],
+      ["lunch", "纸飞机约饭"],
+      ["home", "喊下班"],
+    ],
+  },
+  {
+    title: "谈工作",
+    actions: [
+      ["hint", "指出 bug"],
+      ["help", "抱着电脑求助"],
+      ["files", "抱来一摞文件"],
+      ["boss", "老板巡视"],
+      ["party", "庆祝上线"],
+    ],
+  },
+];
+
 /** 调试读数：工单、屏幕、他的状态、桌上的东西。 */
 function status(stage: OfficeScene): string {
   const { work, mug, glasses } = stage;
@@ -67,7 +93,7 @@ function status(stage: OfficeScene): string {
  * B 形态：程序员工位（网址带 `?form=office`）。他坐在转椅上写代码：撞上 bug 就改，难找的戴上眼镜凑近了看；
  * 困了靠着喝口咖啡或茶，喝完走出画面去续；太困又没人理就趴在桌上睡；写完交工单（behavior/office-routine.ts）。
  * 甩他掉文具，甩满 5 秒他自己攥住光标、一脸社畜地跳下来回正（behavior/office-antics.ts）。
- * 控制台的隐藏入口是桌上的便利贴。
+ * 隔几分钟有同事来串门：送咖啡、击掌、指 bug、老板巡视……（cast/office-visits.ts）。控制台的隐藏入口是桌上的便利贴。
  */
 export function officeForm(seed = 1): Form<OfficeScene> {
   const stage = new OfficeScene(seed ^ 0x51f15e);
@@ -79,12 +105,12 @@ export function officeForm(seed = 1): Form<OfficeScene> {
     routine: (ctx) => new OfficeRoutine(ctx),
     antics: (ctx, host) => new OfficeAntics(ctx, host),
     visiting: (ctx) => ({
-      visits: [],
+      visits: officeVisits(stage),
       paces: OFFICE_PACES,
       usualPace: "usual",
       style: { protest: "let go!", shed: (dt, motor) => void ctx.effects.emitSwingLitter(dt, motor, OFFICE_SUPPLIES) },
-      menu: [],
-      whyNot: "",
+      menu: OFFICE_VISIT_MENU,
+      whyNot: "现在叫不来：还有人在，或者他正睡着、走开了、被拎着。碰杯要他杯子里还有喝的；再送一摞文件，得等桌上那摞清掉。",
     }),
     panel: () => ({ idle: OFFICE_IDLE, entry: "桌上的便利贴" }),
     status: () => status(stage),
