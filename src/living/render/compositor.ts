@@ -12,7 +12,7 @@ import type { SpriteStore } from "./images";
 import { MarksPainter } from "./marks-painter";
 import { paintLipDrop, paintSpin } from "./spin-painter";
 import { drawSprite } from "./sprite-draw";
-import type { PaintKit, StagePainter } from "./stage-painter";
+import type { ActorLayers, PaintKit, StagePainter } from "./stage-painter";
 
 /** 世界 → CSS 像素：css = world * scale + offset；设备像素再乘 dpr。 */
 export interface View {
@@ -37,6 +37,9 @@ export interface Frame<S extends Stage = Stage> {
   time: number;
   debug: boolean;
 }
+
+/** 场景没有要放到别的层里的手臂。 */
+const drawAll = (): boolean => false;
 
 /** 甩出来的小东西离地面这么近（世界单位）时，脚下画一小片影子。 */
 const LITTER_SHADOW_LIFT = 20;
@@ -129,8 +132,8 @@ export class Compositor<S extends Stage = Stage> {
       jade: this.jade,
       sprites: this.sprites,
       shadow: (actor) => this.drawShadow(ctx, actor),
-      actor: (actor, arm, skip, backing) => {
-        const pass = (): void => this.drawActor(ctx, frame, actor, arm, skip, backing);
+      actor: (actor, arm, layers) => {
+        const pass = (): void => this.drawActor(ctx, frame, actor, arm, layers);
         if (spin && actor === host) late.actor = pass;
         else pass();
       },
@@ -177,16 +180,15 @@ export class Compositor<S extends Stage = Stage> {
   }
 
   /**
-   * 角色：腿 → 身后的手臂 → 身体 → 身前的手臂。`skip` 的手臂由场景画在别的层里。
-   * 擦嘴时右手在脸前，嘴角那滴彩虹画在身体和手之间。`backing` 见 {@link PaintKit.actor}。
+   * 角色：腿 → 身后的手臂 → 身体（和戴着的眼镜）→ 身前的手臂。场景插手的地方见 {@link ActorLayers}。
+   * 擦嘴时右手在脸前，嘴角那滴彩虹画在身体和手之间。
    */
   private drawActor(
     ctx: CanvasRenderingContext2D,
     frame: Frame<S>,
     actor: Actor,
     arm: (side: Side) => void,
-    skip: (side: Side) => boolean,
-    backing?: Box,
+    { skip = drawAll, backing, worn }: ActorLayers = {},
   ): void {
     const { time } = frame;
     const geo = actor.motor.geometry;
@@ -204,6 +206,7 @@ export class Compositor<S extends Stage = Stage> {
     const inFront = (side: Side) => geo.arms[side].front || (side === "R" && spin?.phase === "wipe");
     for (const side of SIDES) if (!skip(side) && !inFront(side)) arm(side);
     this.painter.body(ctx, geo, time);
+    worn?.();
     if (spin?.phase === "wipe") paintLipDrop(ctx, geo.head, spin.age);
     for (const side of SIDES) if (!skip(side) && inFront(side)) arm(side);
   }

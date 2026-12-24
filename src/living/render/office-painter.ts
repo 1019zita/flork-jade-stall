@@ -58,7 +58,7 @@ export class OfficePainter implements StagePainter<OfficeScene> {
       this.glow(ctx, scene.shake);
       kit.shadow(host);
       this.cursor(ctx, scene.cursor, kit.sprites);
-      kit.actor(host, drawArm, () => false, union({ ...FURNITURE_BOUNDS }, chairBounds(scene.chair)));
+      kit.actor(host, drawArm, { backing: union({ ...FURNITURE_BOUNDS }, chairBounds(scene.chair)) });
     } else {
       // 影子落在地上，转椅的脚压在影子上面。
       kit.shadow(host);
@@ -74,7 +74,7 @@ export class OfficePainter implements StagePainter<OfficeScene> {
         ctx.beginPath();
         ctx.rect(-FAR, split - 0.4, 2 * FAR, FAR);
         ctx.clip();
-        kit.actor(host, drawArm, skip, backing);
+        kit.actor(host, drawArm, { skip, backing });
         ctx.restore();
         this.deskLayer(ctx, scene, kit, time);
         // 分界线以上：他挡住桌子后半和显示器。
@@ -82,11 +82,11 @@ export class OfficePainter implements StagePainter<OfficeScene> {
         ctx.beginPath();
         ctx.rect(-FAR, split - FAR, 2 * FAR, FAR);
         ctx.clip();
-        kit.actor(host, drawArm, skip, backing);
+        kit.actor(host, drawArm, { skip, backing });
         ctx.restore();
       } else {
         // 站在家那一排：桌子那一层整个盖在他身上（从桌子后面走过去时，只有高出桌面、没被显示器挡住的地方看得见）。
-        kit.actor(host, drawArm, skip, backing);
+        kit.actor(host, drawArm, { skip, backing });
         this.deskLayer(ctx, scene, kit, time);
       }
       // 伸到桌面上的手（以后敲键盘、拿杯子）压在桌子那一层上面。
@@ -97,7 +97,7 @@ export class OfficePainter implements StagePainter<OfficeScene> {
     // 来访的人：站在屏幕地面上，整个人在布景前面。
     for (const visitor of frame.visitors) {
       kit.shadow(visitor);
-      kit.actor(visitor, armOf(visitor), () => false);
+      kit.actor(visitor, armOf(visitor));
     }
   }
 

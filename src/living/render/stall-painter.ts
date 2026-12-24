@@ -68,7 +68,7 @@ export class StallPainter implements StagePainter<StallScene> {
     const stool = LAYOUT.stool;
     drawSprite(ctx, kit.sprites.get("stool"), { x: stool.at.x + shk.x * 1.2, y: stool.at.y + shk.y * 1.2 }, stool.base, stool.scale, shkA);
     // 伸到桌面上的手、举着放大镜的手不在这一层。
-    kit.actor(host, drawArm, (side) => scene.handOver[side] || side === magnifierHand);
+    kit.actor(host, drawArm, { skip: (side) => scene.handOver[side] || side === magnifierHand });
 
     // 桌子与招牌。
     if (shaking) {
@@ -151,7 +151,7 @@ export class StallPainter implements StagePainter<StallScene> {
     // 来访的人：站在桌前的屏幕地面上，整个人在摊位前面。
     for (const visitor of frame.visitors) {
       kit.shadow(visitor);
-      kit.actor(visitor, armOf(visitor), () => false);
+      kit.actor(visitor, armOf(visitor));
     }
   }
 

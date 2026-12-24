@@ -1,6 +1,6 @@
-import { clamp01, emptyBounds, extendBounds, mix, pointInPolygon, type Bounds, type Vec2 } from "../core/math";
+import { clamp01, emptyBounds, extendBounds, mix, pointInPolygon, wrapAngle, type Bounds, type Vec2 } from "../core/math";
 import { BodyDeformer, buildBodyContour } from "./body";
-import { ARMS, BODY_HEIGHT, EYES, LEGS, SIDES, type Side } from "./flork-model";
+import { ARMS, BODY_HEIGHT, EYES, LEGS, SIDES, TUCKED_SHOULDER_L, type Side } from "./flork-model";
 import { footStroke, handProngs, solveHose, type Segment } from "./limbs";
 import type { Pose } from "./pose";
 
@@ -18,7 +18,10 @@ export interface LimbGeometry {
   reached: boolean;
   /** 手指或脚掌线段。 */
   tips: Segment[];
-  /** 肢体是否压在身体前面（手伸到胸前、抱臂、托腮时为真）。 */
+  /**
+   * 肢体是否压在身体前面（手伸到胸前、抱臂、托腮时为真）。从胸前伸出来的远侧手臂（Pose.tuck）、
+   * 抱着后脑勺的手臂（Pose.behind）总在身体后面。
+   */
   front: boolean;
 }
 
@@ -40,6 +43,17 @@ export interface HeadFrame {
   /** ±1：局部 x 轴是否被镜像。 */
   mirror: number;
   scale: number;
+  /** 头上一点的母版静止坐标 → 世界（见 {@link onHead}）。 */
+  basis: { o: Vec2; x: Vec2; y: Vec2 };
+}
+
+/**
+ * 头上一点（母版静止坐标，见 flork-model.ts）现在在世界里的位置。颈部以上是刚体（转动、压扁都是仿射的），
+ * 所以眼镜这类戴在头上的东西按同一个变换画，怎么弯腰、歪头、转身都不会滑开。只对颈部以上的点成立。
+ */
+export function onHead(head: HeadFrame, p: Vec2): Vec2 {
+  const { o, x, y } = head.basis;
+  return { x: o.x + x.x * p.x + y.x * p.y, y: o.y + x.y * p.x + y.y * p.y };
 }
 
 /** `solveCharacter` 的输出：一帧完整、可直接绘制与命中测试的几何。 */
@@ -65,6 +79,8 @@ const EYE_LINE_HALF = 2.3;
 const HEAD_CENTER_REST: Vec2 = { x: 10, y: -58 };
 const HEAD_TOP_REST: Vec2 = { x: 9, y: -BODY_HEIGHT };
 const SNOUT_REST: Vec2 = { x: 31.7, y: -61 };
+/** 头部仿射变换取样的三个点：都在颈部以上的刚体里。 */
+const BASIS_REST: readonly [Vec2, Vec2, Vec2] = [{ x: 0, y: -60 }, { x: 10, y: -60 }, { x: 0, y: -70 }];
 const BRACED_SHOULDERS = { L: { x: -26, y: -30 }, R: { x: 12, y: -30 } };
 
 const sign = (v: number): number => (v >= 0 ? 1 : -1);
@@ -136,22 +152,25 @@ export function solveCharacter(pose: Pose, deformer = new BodyDeformer()): Chara
   const arms = {} as Record<Side, LimbGeometry>;
   const legs = {} as Record<Side, LimbGeometry>;
   for (const side of SIDES) {
-    const anchor = pose.brace > 0.001
+    let anchor = pose.brace > 0.001
       ? mix(ARMS[side].shoulder, BRACED_SHOULDERS[side], clamp01(pose.brace))
       : ARMS[side].shoulder;
+    const tucked = side === "L" && pose.tuck > 0.02;
+    if (tucked) anchor = mix(anchor, TUCKED_SHOULDER_L, clamp01(pose.tuck));
     const shoulder = toWorld(deformer.map(anchor));
     shoulders[side] = shoulder;
     const arm = solveHose(shoulder, pose.hands[side], ARMS[side].length * s, pose.armBend[side]);
     let inside = 0;
     for (let i = 3; i < arm.points.length; i += 1) if (pointInPolygon(arm.points[i], contour)) inside += 1;
+    const turn = clamp01(pose.fingers[side]) * wrapAngle(pose.fingerAngle[side] - arm.endAngle);
     arms[side] = {
       points: arm.points,
       root: shoulder,
       end: arm.end,
       endAngle: arm.endAngle,
       reached: arm.reached,
-      tips: handProngs(arm.end, arm.endAngle, pose.grip[side], pose.spread[side], s, mirror),
-      front: inside >= 3,
+      tips: handProngs(arm.end, arm.endAngle + turn, pose.grip[side], pose.spread[side], s, mirror),
+      front: !tucked && !pose.behind[side] && inside >= 3,
     };
 
     const hip = toWorld(deformer.map(LEGS[side].hip));
@@ -172,6 +191,9 @@ export function solveCharacter(pose: Pose, deformer = new BodyDeformer()): Chara
     for (const [, tip] of legs[side].tips) extendBounds(bounds, tip, 1 * s);
   }
 
+  const [b0, bx, by] = BASIS_REST.map((p) => toWorld(deformer.map(p)));
+  const axisX = { x: (bx.x - b0.x) / 10, y: (bx.y - b0.y) / 10 };
+  const axisY = { x: (b0.x - by.x) / 10, y: (b0.y - by.y) / 10 };
   const head: HeadFrame = {
     center: toWorld(deformer.map(HEAD_CENTER_REST)),
     top: toWorld(deformer.map(HEAD_TOP_REST)),
@@ -183,6 +205,7 @@ export function solveCharacter(pose: Pose, deformer = new BodyDeformer()): Chara
     angle: angleToWorld(headAngle),
     mirror,
     scale: s,
+    basis: { o: { x: b0.x + axisY.x * 60, y: b0.y + axisY.y * 60 }, x: axisX, y: axisY },
   };
 
   return {

@@ -288,8 +288,8 @@ describe("office: standing in the row behind the desk", () => {
       motor.shiftX(x - motor.root.x);
       step(0.3);
       let backing: Box | undefined;
-      const actor: PaintKit["actor"] = (_actor, _arm, _skip, box) => {
-        backing = box;
+      const actor: PaintKit["actor"] = (_actor, _arm, layers) => {
+        backing = layers?.backing;
       };
       const character = { arm: () => {}, style: { boil: 0, boilFps: 0 } };
       painter.paint(ctx, {} as View, frame(), { character, sprites: { get: () => null }, shadow: () => {}, actor } as unknown as PaintKit);

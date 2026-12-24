@@ -24,6 +24,8 @@ export interface Pose {
   lean: number;
   /** 深弯腰时双肩向下、向内收，手臂随躯干一起下沉。 */
   brace: number;
+  /** 远侧（L）手臂伸到身前：0 肩根在背后（母版），1 肩根滑到胸口、整条手臂画在身体后面（见 TUCKED_SHOULDER_L）。 */
+  tuck: number;
   /** 头部额外转角（世界方向：+ 顺时针）。 */
   headTilt: number;
 
@@ -51,8 +53,14 @@ export interface Pose {
   hands: Record<Side, Vec2>;
   grip: Record<Side, number>;
   spread: Record<Side, number>;
+  /** 手指转向 {@link fingerAngle} 的程度：0 顺着手臂末端，1 完全转过去（敲键盘时手腕抬着、手指朝下）。 */
+  fingers: Record<Side, number>;
+  /** 手指要朝的方向（世界弧度）。 */
+  fingerAngle: Record<Side, number>;
   /** 软管弯曲侧（±1），由运动层带滞回选择。 */
   armBend: Record<Side, number>;
+  /** 手臂在身后（抱着后脑勺）：和身体重叠的部分被身体挡住，不压在身前。 */
+  behind: Record<Side, boolean>;
   feet: Record<Side, Vec2>;
   /** 脚掌朝向（世界弧度）。 */
   footAngle: Record<Side, number>;
@@ -79,6 +87,7 @@ export function restPose(root: Vec2 = { x: 0, y: 0 }, facing = 1, scale = 1): Po
     squash: 0,
     lean: 0,
     brace: 0,
+    tuck: 0,
     headTilt: 0,
     lookX: 0,
     lookY: 0,
@@ -94,7 +103,10 @@ export function restPose(root: Vec2 = { x: 0, y: 0 }, facing = 1, scale = 1): Po
     hands: { L: restHandWorld("L", root, facing, scale), R: restHandWorld("R", root, facing, scale) },
     grip: { L: 0, R: 0 },
     spread: { L: 0, R: 0 },
+    fingers: { L: 0, R: 0 },
+    fingerAngle: { L: 0, R: 0 },
     armBend: { L: -1, R: 1 },
+    behind: { L: false, R: false },
     feet: { L: restFootWorld("L", root, facing, scale), R: restFootWorld("R", root, facing, scale) },
     footAngle: { L: facing >= 0 ? 0 : Math.PI, R: facing >= 0 ? 0 : Math.PI },
     legBend: { L: kneeBend(facing), R: kneeBend(facing) },
@@ -117,7 +129,10 @@ export function clonePose(p: Pose): Pose {
     hands: { L: { ...p.hands.L }, R: { ...p.hands.R } },
     grip: { ...p.grip },
     spread: { ...p.spread },
+    fingers: { ...p.fingers },
+    fingerAngle: { ...p.fingerAngle },
     armBend: { ...p.armBend },
+    behind: { ...p.behind },
     feet: { L: { ...p.feet.L }, R: { ...p.feet.R } },
     footAngle: { ...p.footAngle },
     legBend: { ...p.legBend },

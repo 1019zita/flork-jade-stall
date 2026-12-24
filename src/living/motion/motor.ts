@@ -1,8 +1,8 @@
 import { Dyn1, Dyn2, SPRING, type SpringSpec } from "../core/dynamics";
 import { add, approach, clamp, cross, distance, mix, rotate, smoothstep, sub, wrapAngle, type Vec2 } from "../core/math";
 import { noise1, Rng } from "../core/random";
-import { BodyDeformer, NEUTRAL_SHAPE } from "../rig/body";
-import { ARMS, GROUND_OFFSET, LEGS, SIDES, type Side } from "../rig/flork-model";
+import { BodyDeformer, buildBodyContour, NEUTRAL_SHAPE } from "../rig/body";
+import { ARMS, BODY_HEIGHT, GROUND_OFFSET, LEGS, NECK_HEIGHT, SIDES, TUCKED_SHOULDER_L, type Side } from "../rig/flork-model";
 import { chooseBend } from "../rig/limbs";
 import { restPose, type Pose } from "../rig/pose";
 import { solveCharacter, type CharacterGeometry } from "../rig/solve";
@@ -13,6 +13,7 @@ export type Channel =
   | "squash"
   | "lean"
   | "brace"
+  | "tuck"
   | "headTilt"
   | "lookX"
   | "lookY"
@@ -30,12 +31,17 @@ export type Channel =
   | "gripR"
   | "spreadL"
   | "spreadR"
+  | "fingersL"
+  | "fingersR"
+  | "breath"
   | "crouch";
 
 const CHANNEL_SPRING: Record<Channel, SpringSpec> = {
   squash: SPRING.squash,
   lean: SPRING.body,
   brace: SPRING.hold,
+  // 比手慢一点：手从身前收回背后时，手臂一直画在身体后面，收到位了才算完。
+  tuck: { f: 1.8, z: 1, r: 0 },
   headTilt: { f: 2.2, z: 0.5, r: 0 },
   lookX: SPRING.eyes,
   lookY: SPRING.eyes,
@@ -53,6 +59,9 @@ const CHANNEL_SPRING: Record<Channel, SpringSpec> = {
   gripR: SPRING.face,
   spreadL: SPRING.face,
   spreadR: SPRING.face,
+  fingersL: SPRING.face,
+  fingersR: SPRING.face,
+  breath: { f: 0.45, z: 1, r: 0 },
   crouch: { f: 2.4, z: 0.5, r: 0 },
 };
 
@@ -68,7 +77,8 @@ export type HandGoal =
   | { kind: "auto" }
   /** `pinned`：目标是固定的世界点（不随任何道具移动）。走路前空手的钉点目标会被放开。 */
   | { kind: "world"; at: () => Vec2; pinned?: boolean; layer?: HandLayer }
-  | { kind: "local"; at: Vec2; layer?: HandLayer };
+  /** `behind`：手在身后（抱着后脑勺）：胳膊肘往外撑，手臂画在身体后面。 */
+  | { kind: "local"; at: Vec2; layer?: HandLayer; behind?: boolean };
 
 export type MotorMode = "ground" | "held" | "air";
 
@@ -124,15 +134,18 @@ export const GRAVITY = 620;
  */
 const LEAN_MIN = -0.7;
 const LEAN_STEP = 0.02;
-const LEAN_SHOULDERS: Record<Side, Vec2[]> = (() => {
+const LEAN_SHOULDERS: Record<Side | "tucked", Vec2[]> = (() => {
   const deformer = new BodyDeformer();
-  const table: Record<Side, Vec2[]> = { L: [], R: [] };
+  const table: Record<Side | "tucked", Vec2[]> = { L: [], R: [], tucked: [] };
   for (let i = 0; LEAN_MIN + i * LEAN_STEP <= -LEAN_MIN + 1e-9; i += 1) {
     deformer.setup({ ...NEUTRAL_SHAPE, lean: LEAN_MIN + i * LEAN_STEP });
     for (const side of SIDES) table[side].push(deformer.map(ARMS[side].shoulder));
+    table.tucked.push(deformer.map(TUCKED_SHOULDER_L));
   }
   return table;
 })();
+/** 坐着的转椅滑起来、停下来时，身子因惯性往反方向晃多少（弧度每秒，每单位每秒的速度变化）。 */
+const ROLL_SWAY = 0.012;
 /** 动作允许的最大弯腰（弧度）。 */
 const REACH_LEAN_MAX = 0.42;
 const WALK_SPEED = 44;
@@ -150,6 +163,11 @@ const HANG_ANGLE = (52 * Math.PI) / 180;
 const HANG_REACH = 0.88;
 /** 悬空时脚直直垂在胯下，离胯这么多条腿长。 */
 const DANGLE_REACH = 0.96;
+/** 平常的呼吸：压扁量起伏多少、多久一次（秒）。breath 通道是它的倍数：睡着了更深，也更慢。 */
+const BREATH = 0.013;
+const BREATH_PERIOD = 3.4;
+/** 弯腰角变一弧度，下巴大约降多少（世界单位）：只是起算的估计，解的时候按实际的修正。 */
+const HEAD_DROP = 45;
 
 export class CharacterMotor {
   readonly pose: Pose;
@@ -196,6 +214,14 @@ export class CharacterMotor {
 
   /** 坐着：身体底边中点落在这个世界点上（凳面）。null 为站着。 */
   private seat: Vec2 | null = null;
+  /** 座位正滑向哪儿（转椅带轮子，见 {@link slideSeat}）；null = 没在滑。 */
+  private seatGoal: Vec2 | null = null;
+  private readonly seatSlide = new Dyn2(SPRING.roll, { x: 0, y: 0 });
+  /** 手指要朝的方向（身体局部，见 {@link aimFingers}）。 */
+  private readonly fingerAim: Record<Side, number> = { L: 0, R: 0 };
+  /** 头枕着的东西（见 {@link restHead}）：这一刻多高、碰着没有、弯腰角每变一弧度头降多少。null = 没枕着。 */
+  private pillow: { height: () => number; touching: boolean; drop: number } | null = null;
+  private breathPhase = 0;
   /** 跳上/跳下凳子的弧线（跳的过程中脚悬空）。 */
   private hop: { from: Vec2; to: Vec2; t: number; duration: number; height: number; onto: "seat" | "floor" } | null = null;
   /** 坐着时要去的地方：先跳下来再走。 */
@@ -252,7 +278,7 @@ export class CharacterMotor {
 
   private restValue(c: Channel, facing: number): number {
     if (c === "facing") return facing;
-    if (c === "eyeOpen" || c === "eyeSize") return 1;
+    if (c === "eyeOpen" || c === "eyeSize" || c === "breath") return 1;
     return 0;
   }
 
@@ -293,6 +319,7 @@ export class CharacterMotor {
     for (const key of Object.keys(this.overrides) as Channel[]) delete this.overrides[key];
     for (const key of Object.keys(this.bias) as Channel[]) delete this.bias[key];
     for (const key of Object.keys(this.markOverrides) as MarkId[]) delete this.markOverrides[key];
+    this.pillow = null;
   }
 
   /** 冲量：落地、被戳、惊吓都只是给弹簧一个速度，回稳交给动力学。 */
@@ -331,6 +358,15 @@ export class CharacterMotor {
   setHandGoal(side: Side, goal: HandGoal, spring: SpringSpec = SPRING.reach): void {
     this.handGoals[side] = goal;
     this.hands[side].set(spring);
+  }
+
+  /**
+   * 手指朝身体局部的 `angle` 方向伸（面朝 +x、y 向下，跟着面朝镜像），不再顺着手臂末端：
+   * 敲键盘时手腕抬着、手指朝下点。null 恢复（{@link clearOverrides} 也会恢复）。
+   */
+  aimFingers(side: Side, angle: number | null): void {
+    if (angle !== null) this.fingerAim[side] = angle;
+    this.override(side === "L" ? "fingersL" : "fingersR", angle === null ? null : 1);
   }
 
   releaseHand(side: Side): void {
@@ -412,6 +448,20 @@ export class CharacterMotor {
     return this.walkTarget ?? this.pendingWalk;
   }
 
+  /**
+   * 坐着，头枕在一样东西上（桌面）：`height` 每一步给出它这一刻的世界高度，往前趴到下巴碰着它就停，不会陷进去。
+   * 动作只管让他往前趴（lean 给得过一点），停在哪儿由几何算；趴着的时候怎么呼吸、怎么歪头、桌子怎么震，
+   * 弯腰角都跟着让，头一直贴着它。null 取消（{@link clearOverrides} 也会取消）。
+   */
+  restHead(height: (() => number) | null): void {
+    this.pillow = height === null ? null : { height, touching: false, drop: HEAD_DROP * this.mirror * this.scale };
+  }
+
+  /** 头已经枕在 {@link restHead} 说的东西上了。 */
+  get headResting(): boolean {
+    return this.pillow?.touching ?? false;
+  }
+
   // ------------------------------------------------------------------
   // 坐凳子
   // ------------------------------------------------------------------
@@ -426,12 +476,33 @@ export class CharacterMotor {
     return this.seat !== null && this.hop === null;
   }
 
+  /** 座位现在在哪儿（坐着时身体底边中点钉在这里）；没坐稳是 null。 */
+  get seatPoint(): Vec2 | null {
+    return this.seat ? { ...this.seat } : null;
+  }
+
+  /** 坐着的转椅正在滑。 */
+  get rolling(): boolean {
+    return this.seatGoal !== null;
+  }
+
+  /** 坐着滑到 `at`（转椅带轮子）：身体一直钉在座位上，跟着平滑地挪过去。没坐着时什么都不做。 */
+  slideSeat(at: Vec2): void {
+    if (!this.seat) return;
+    if (!this.seatGoal) {
+      if (distance(at, this.seat) < 1e-3) return;
+      this.seatSlide.reset(this.seat);
+    }
+    this.seatGoal = { ...at };
+  }
+
   /** 直接坐在凳面 `at` 上（启动时的初始状态，不跳）。 */
   seatAt(at: Vec2): void {
     this.mode = "ground";
     this.walkTarget = null;
     this.pendingWalk = null;
     this.hop = null;
+    this.seatGoal = null;
     this.seat = { ...at };
     this.root = { ...at };
     this.vel = { x: 0, y: 0 };
@@ -455,6 +526,7 @@ export class CharacterMotor {
     const to = { x, y: this.floorAt(x) - GROUND_OFFSET * this.scale };
     const start = this.hop ? { ...this.root } : { ...from };
     this.seat = null;
+    this.seatGoal = null;
     this.hop = { from: start, to, t: 0, duration: 0.36, height: 6 * this.scale, onto: "floor" };
     this.face(dir);
   }
@@ -478,6 +550,10 @@ export class CharacterMotor {
     if (this.walkTarget !== null) this.walkTarget += dx;
     if (this.pendingWalk !== null) this.pendingWalk += dx;
     if (this.seat) mv(this.seat);
+    if (this.seatGoal) {
+      mv(this.seatGoal);
+      this.seatSlide.shift({ x: dx, y: 0 });
+    }
     if (this.hop) {
       mv(this.hop.from);
       mv(this.hop.to);
@@ -504,6 +580,7 @@ export class CharacterMotor {
     this.walkTarget = null;
     this.pendingWalk = null;
     this.seat = null;
+    this.seatGoal = null;
     this.hop = null;
     this.grabLocal = rotate(sub(at, this.root), -this.rot);
     this.pivot = { ...at };
@@ -618,6 +695,7 @@ export class CharacterMotor {
     this.walkTarget = null;
     this.pendingWalk = null;
     this.seat = null;
+    this.seatGoal = null;
     this.hop = null;
     this.floorPinGrace = 0;
     const floorLimit = this.floorAt(this.root.x) - GROUND_OFFSET * this.scale - 6;
@@ -653,7 +731,11 @@ export class CharacterMotor {
 
   /** 身体局部点在当前帧的世界线速度（含整体平动与绕抓点/根点的转动切向速度）。 */
   pointVelocity(local: Vec2): Vec2 {
-    const p = this.localToWorld(local);
+    return this.velocityAt(this.localToWorld(local));
+  }
+
+  /** 跟着身体一起动的一点（世界坐标，比如手里的东西）现在的速度。 */
+  velocityAt(p: Vec2): Vec2 {
     if (this.mode === "held") {
       const r = sub(p, this.pivot);
       return { x: this.pivotVel.x - this.rotVel * r.y, y: this.pivotVel.y + this.rotVel * r.x };
@@ -689,6 +771,7 @@ export class CharacterMotor {
     target.squash = e.posture?.squash ?? 0;
     target.lean = (e.posture?.lean ?? 0) * mirror;
     target.brace = 0;
+    target.tuck = 0;
     target.headTilt = (e.posture?.headTilt ?? 0) * mirror;
     target.facing = this.facingLock ?? this.desiredFacing;
     // 行走时屈膝降低重心：棍状腿才有足够的水平跨度。
@@ -697,6 +780,9 @@ export class CharacterMotor {
     target.gripR = 0;
     target.spreadL = e.spread ?? 0;
     target.spreadR = e.spread ?? 0;
+    target.fingersL = 0;
+    target.fingersR = 0;
+    target.breath = 1;
 
     // 2) 视线、头随视线、身体轻微朝向注意力目标。
     this.updateLook(dt, target, mirror);
@@ -728,6 +814,7 @@ export class CharacterMotor {
 
     // 8) 推进所有弹簧。
     for (const c of Object.keys(this.ch) as Channel[]) this.ch[c].step(dt, target[c]);
+    this.breathPhase += ((dt / BREATH_PERIOD) * Math.PI * 2) / Math.sqrt(Math.max(0.25, this.ch.breath.y));
     const markGoals = {} as Record<MarkId, number>;
     for (const m of MARK_IDS) markGoals[m] = this.markOverrides[m] ?? e.marks?.[m] ?? 0;
     for (const m of MARK_IDS) {
@@ -816,6 +903,7 @@ export class CharacterMotor {
     }
     if (this.seat) {
       // 坐着：身体底边就在凳面上（呼吸、表情照常，弯腰/转身照常）。
+      if (this.seatGoal) this.stepSlide(dt, this.seatGoal);
       this.vel = { x: 0, y: 0 };
       this.root = { x: this.seat.x, y: this.seat.y + this.ch.crouch.y * 0.35 };
       this.rotVel += (-this.rot * 90 - this.rotVel * 16) * dt;
@@ -846,6 +934,17 @@ export class CharacterMotor {
     // 空中残留的旋转在地面回正。
     this.rotVel += (-this.rot * 90 - this.rotVel * 16) * dt;
     this.rot += this.rotVel * dt;
+  }
+
+  /** 座位滑向 `goal`：起步、刹住时身子往反方向一晃。 */
+  private stepSlide(dt: number, goal: Vec2): void {
+    const before = this.seatSlide.velocity.x;
+    this.seat = this.seatSlide.step(dt, goal);
+    const { x: speed } = this.seatSlide.velocity;
+    this.ch.lean.kick(-(speed - before) * ROLL_SWAY);
+    if (distance(this.seat, goal) > 0.02 || Math.abs(speed) > 0.1) return;
+    this.seat = { ...goal };
+    this.seatGoal = null;
   }
 
   /** 跳上/跳下凳子：沿一段小弧线过去，落下时压扁一下。 */
@@ -1042,10 +1141,14 @@ export class CharacterMotor {
       this.hands[side].step(dt, track);
       const shoulder = this.geometry.shoulders[side];
       // 软管偏好“肘部朝下、略向身体”：与母版静止姿态一致，举手时肘部自然垂向外下方。
-      // 吊在这只手上时反过来，肘部往外撑：手臂先往外、再折上去攥住抓点；不然（尤其甩过几圈、
+      // 吊在这只手上、手在身后时反过来，肘部往外撑：手臂先往外、再折上去攥住抓点；不然（尤其甩过几圈、
       // 弯曲侧被滞回卡在另一边时）手臂会从吻部前面绕上去。
       const inward = (side === "L" ? 1 : -1) * mirror;
-      const preferred = this.hang?.side === side ? rotate({ x: -inward, y: 0.25 }, this.rot) : rotate({ x: inward * 0.5, y: 1 }, this.rot);
+      const behind = goal.kind === "local" && goal.behind === true;
+      const preferred = rotate(behind || this.hang?.side === side ? { x: -inward, y: 0.25 } : { x: inward * 0.5, y: 1 }, this.rot);
+      // 从身后放下来时，手回到休息位之前手臂一直留在身后，不从身前划过去。
+      const lowering = goal.kind === "auto" && distance(this.hands[side].value, track) > 4 * this.scale;
+      if (behind || !lowering) this.pose.behind[side] = behind;
       this.pose.armBend[side] = chooseBend(this.pose.armBend[side], shoulder, this.hands[side].value, preferred);
     }
   }
@@ -1056,7 +1159,9 @@ export class CharacterMotor {
     const table = LEAN_SHOULDERS[side];
     const f = clamp((lean * mirror - LEAN_MIN) / LEAN_STEP, 0, table.length - 1.001);
     const i = Math.floor(f);
-    const p = mix(table[i], table[i + 1], f - i);
+    let p = mix(table[i], table[i + 1], f - i);
+    const tuck = side === "L" ? clamp(this.ch.tuck.y, 0, 1) : 0;
+    if (tuck > 0) p = mix(p, mix(LEAN_SHOULDERS.tucked[i], LEAN_SHOULDERS.tucked[i + 1], f - i), tuck);
     const s = this.scale;
     return add(this.root, rotate({ x: p.x * mirror * s, y: p.y * s }, this.rot));
   }
@@ -1188,13 +1293,12 @@ export class CharacterMotor {
   private compose(): void {
     const p = this.pose;
     const c = this.ch;
-    const breath = Math.sin((this.time / 3.4) * Math.PI * 2) * 0.013;
     p.root = { ...this.root };
     p.rot = this.rot;
     p.facing = c.facing.y;
-    p.squash = c.squash.y + breath;
-    p.lean = c.lean.y;
+    p.squash = c.squash.y + Math.sin(this.breathPhase) * BREATH * c.breath.y;
     p.brace = c.brace.y;
+    p.tuck = c.tuck.y;
     p.headTilt = c.headTilt.y;
     p.lookX = c.lookX.y;
     p.lookY = c.lookY.y;
@@ -1209,8 +1313,46 @@ export class CharacterMotor {
     p.smile = c.smile.y;
     p.grip = { L: c.gripL.y, R: c.gripR.y };
     p.spread = { L: c.spreadL.y, R: c.spreadR.y };
+    p.fingers = { L: c.fingersL.y, R: c.fingersR.y };
+    for (const side of SIDES) p.fingerAngle[side] = Math.atan2(Math.sin(this.fingerAim[side]), Math.cos(this.fingerAim[side]) * this.mirror) + this.rot;
     p.hands = { L: this.hands.L.value, R: this.hands.R.value };
+    if (this.pillow && this.seat) this.leanOnPillow(this.pillow);
+    p.lean = c.lean.y;
     this.geometry = solveCharacter(p, this.deformer);
+  }
+
+  /**
+   * 头碰着枕着的东西就不能再往前弯：按这一刻的压扁和歪头，把弯腰角解到下巴正好碰着为止
+   * （割线法，一两步就到；没碰着只算一次）。弹簧停在接触的地方、往下的速度清零：是落在上面，不是陷进去再弹出来。
+   */
+  private leanOnPillow(pillow: { height: () => number; touching: boolean; drop: number }): void {
+    const { lean } = this.ch;
+    const y = pillow.height();
+    let over = this.headLow(lean.y) - y;
+    pillow.touching = over > -0.3;
+    if (over <= 0) return;
+    for (let i = 0; i < 4 && Math.abs(over) > 0.01; i += 1) {
+      const next = lean.y - over / pillow.drop;
+      const left = this.headLow(next) - y;
+      const drop = (left - over) / (next - lean.y);
+      if (drop * pillow.drop > 0) pillow.drop = drop;
+      lean.y = next;
+      over = left;
+    }
+    if (lean.v * pillow.drop > 0) lean.v = 0;
+  }
+
+  /**
+   * 弯腰角是 `lean` 时，头最低的那一点（往前趴着就是下巴，张着嘴就是下唇）在世界里多高；别的都按这一刻的姿态。
+   * 只算脸：轮廓从后背绕过头顶到下唇为止。下巴底下那截脖子压在桌沿后面，看不见。
+   */
+  private headLow(lean: number): number {
+    const p = this.pose;
+    this.deformer.setup({ ...p, lean: lean * this.mirror, headTilt: p.headTilt * this.mirror });
+    const { points, rest, lipEnd } = buildBodyContour(this.deformer, p);
+    let low = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i <= lipEnd; i += 1) if (-rest[i].y >= NECK_HEIGHT * BODY_HEIGHT) low = Math.max(low, points[i].y);
+    return p.root.y + low * p.scale;
   }
 
   /** 当前所有标记强度（供渲染）。 */

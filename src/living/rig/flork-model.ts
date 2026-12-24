@@ -72,6 +72,12 @@ export const ARMS = {
   R: { shoulder: L(96.237626, 45.712873), restHand: L(110.67327, 72.178219), length: 32 },
 } as const;
 
+/**
+ * 远侧（L）手臂伸到身前用时肩根的位置：胸口内侧，挨着近侧肩膀。手臂画在身体后面，看上去从胸前伸出来。
+ * 母版的肩根在背后，手够不着身前的东西（敲键盘要两只手都在身前）。
+ */
+export const TUCKED_SHOULDER_L: Vec2 = L(83.1, 46.6);
+
 export const LEGS = {
   L: { hip: L(56.138616, 93.297031), restFoot: L(50.79208, 119.22772), length: 26.2, footLength: 5.6 },
   R: { hip: L(83.673269, 93.831685), restFoot: L(87.950497, 118.69307), length: 26.2, footLength: 7.2 },
