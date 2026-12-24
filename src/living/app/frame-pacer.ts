@@ -11,9 +11,11 @@
  *    沸腾每 1/9 秒就让每根线随机跳动这么多，比它小的位移淹没在抖动里看不出来。
  * 4. 任何一个量的速度超过 `fastSpeed`（默认 24 px/s，即 60 Hz 下每帧 0.4 像素）：逐帧画。
  *    中速以上的运动保持原来 60 fps 的顺滑，只有很慢的漂移（呼吸、晃腿）才降到“每偏离 ε 画一次”。
+ * 5. 有节拍 `cadence`（台上的人都在做重复的小动作：敲键盘每秒 12 格，睡着了 9 格）、又没有 1 时：
+ *    2–4 都不看，只在节拍换格时画。小幅度的快动作一格一格地跳，正是手绘动画的样子，画一格管 1/12 秒。
  *
  * `live`：最近 `liveHold` 秒内出现过 1 或 4 时为真，调用方据此跟着显示器刷新（rAF）推进；
- * 否则改用低成本定时器推进模拟、只在需要时画，不再每帧订阅 vsync。
+ * 否则改用低成本定时器推进模拟、只在需要时画，不再每帧订阅 vsync。有节拍时一定不是 live。
  */
 
 export interface PacerOptions {
@@ -52,9 +54,11 @@ export interface PacerSample {
   count: number;
   /** 本拍的 ε（CSS 像素）。 */
   epsilon: number;
+  /** 呈现节拍现在是第几格；没有节拍时为 null。 */
+  cadenceFrame?: number | null;
 }
 
-export type PresentReason = "first" | "forced" | "urgent" | "key" | "boil" | "drift" | "fast";
+export type PresentReason = "first" | "forced" | "urgent" | "key" | "boil" | "drift" | "fast" | "cadence";
 
 export interface PacerDecision {
   present: boolean;
@@ -80,6 +84,7 @@ export class FramePacer {
   private shownCount = -1;
   private shownKey = "";
   private shownBoil = Number.NaN;
+  private shownCadence: number | null = null;
   private prev: Float64Array<ArrayBuffer> = new Float64Array(0);
   private prevCount = -1;
   private prevAt = Number.NaN;
@@ -107,8 +112,10 @@ export class FramePacer {
     this.prevCount = count;
     this.prevAt = now;
 
+    const beat = sample.urgent === null ? (sample.cadenceFrame ?? null) : null;
     const fast = speed > this.options.fastSpeed;
-    if (sample.urgent !== null || fast) this.liveUntil = now + this.options.liveHold;
+    if (beat !== null) this.liveUntil = Number.NEGATIVE_INFINITY;
+    else if (sample.urgent !== null || fast) this.liveUntil = now + this.options.liveHold;
     const live = now < this.liveUntil;
 
     const comparable = this.shownCount === count && this.shownKey === sample.key;
@@ -118,6 +125,7 @@ export class FramePacer {
     if (this.shownCount < 0) reason = "first";
     else if (forced) reason = "forced";
     else if (sample.urgent !== null) reason = "urgent";
+    else if (beat !== null) reason = beat !== this.shownCadence ? "cadence" : null;
     else if (!comparable) reason = "key";
     else if (sample.boilFrame !== this.shownBoil) reason = "boil";
     else if (fast) reason = "fast";
@@ -128,6 +136,7 @@ export class FramePacer {
       this.shownCount = count;
       this.shownKey = sample.key;
       this.shownBoil = sample.boilFrame;
+      this.shownCadence = beat;
     }
     return { present: reason !== null, reason, live, speed, drift };
   }

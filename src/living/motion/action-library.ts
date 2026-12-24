@@ -170,6 +170,7 @@ export function cleanup(ctx: ActorContext): void {
     if (prop.holder) prop.detach();
   }
   stage.resetAfterAction();
+  ctx.actor.cadence = null;
   motor.releaseHand("L");
   motor.releaseHand("R");
   motor.lockFacing(null);
@@ -186,6 +187,7 @@ export function cleanup(ctx: ActorContext): void {
  */
 export function settle(ctx: ActorContext): void {
   const { motor, stage } = ctx;
+  ctx.actor.cadence = null;
   motor.lockFacing(null);
   motor.lookAt(null);
   motor.stopWalking();

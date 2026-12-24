@@ -17,6 +17,8 @@ import type { SignatureSink, StagePainter } from "./stage-painter";
  *   0–1 的量（透明度、进度、表情标记强度）按 `AMOUNT_PX` 换算——变 3% 左右才算变了 0.75 像素。
  * - `key`：层序与离散状态（谁拿着什么、收没收、开没开、有几块料几个洞……），变了必须重画。
  * - `urgent`：靠时间驱动、签名表达不了的动画，以及拖拽、空中：逐帧画。
+ * - `cadence`：台上的人这会儿都在做重复的小动作（敲键盘、睡着了，Actor.cadence），
+ *   又没有必须逐帧画的东西：整个画面按这个帧率画，像一格一格的手绘动画。
  *
  * 新增画面元素时要在这里登记（场景自己画的东西由场景画家的 `sign` 登记）；
  * 漏掉的东西最多晚一个线条沸腾节拍（1/9 秒）出现——沸腾换帧时总会整帧重画。
@@ -46,13 +48,27 @@ export interface SampleContext {
   boil: number;
 }
 
+/** 台上每个人都在按节拍做重复的小动作时，取最快的那个节拍；有一个人在正常动就没有节拍。 */
+function cadenceOf(frame: Frame): number | null {
+  let fps = 0;
+  for (const actor of [frame.host, ...frame.visitors]) {
+    if (actor.cadence === null) return null;
+    fps = Math.max(fps, actor.cadence);
+  }
+  return fps;
+}
+
 export class VisualSampler<S extends Stage = Stage> {
   values = new Float64Array(1024);
   count = 0;
   key = "";
   urgent: string | null = null;
+  /** 按这个帧率画就够了；null = 照常（见 frame-pacer.ts）。 */
+  cadence: number | null = null;
 
   private k = 1;
+  /** 慢半拍也看不出来的动画（漫画标记、蹦出来的字）：没有呈现节拍时它也逐帧画。 */
+  private soft: string | null = null;
   private readonly keyParts: string[] = [];
   /** 正在采样的这一帧（道具登记时要认出是谁拿着）。 */
   private frame: Frame<S> | null = null;
@@ -60,11 +76,15 @@ export class VisualSampler<S extends Stage = Stage> {
   private readonly sink: SignatureSink = {
     length: (v) => this.push(v * this.k),
     point: (p) => this.point(p),
+    amount: (v) => this.push(v * AMOUNT_PX),
     key: (part) => {
       this.keyParts.push(part);
     },
     urgent: (reason) => {
       if (this.urgent === null) this.urgent = reason;
+    },
+    animated: (reason) => {
+      if (this.soft === null) this.soft = reason;
     },
     prop: (prop) => this.prop(prop),
   };
@@ -78,6 +98,7 @@ export class VisualSampler<S extends Stage = Stage> {
     this.count = 0;
     this.keyParts.length = 0;
     this.urgent = null;
+    this.soft = null;
     this.k = view.scale;
     this.frame = frame;
 
@@ -125,6 +146,9 @@ export class VisualSampler<S extends Stage = Stage> {
       this.push(Math.max(0, Math.min(1, (p.life - p.age) / LITTER_FADE)) * AMOUNT_PX);
     }
     this.keyParts.push(`lt:${effects.litter.length}`);
+
+    this.cadence = this.urgent === null ? cadenceOf(frame) : null;
+    if (this.cadence === null && this.urgent === null) this.urgent = this.soft;
 
     this.key = this.keyParts.join("|");
     this.frame = null;
@@ -176,7 +200,7 @@ export class VisualSampler<S extends Stage = Stage> {
       this.push(v * AMOUNT_PX);
       if (v <= DRAWN) continue;
       shownMarks += `${id},`;
-      if (!STILL_MARKS.has(id) && this.urgent === null) this.urgent = `mark:${id}`;
+      if (!STILL_MARKS.has(id) && this.soft === null) this.soft = `mark:${id}`;
     }
     this.keyParts.push(shownMarks);
 

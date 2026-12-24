@@ -104,6 +104,35 @@ describe("frame pacer: present only what the eye can see", () => {
     p.reset();
     expect(p.decide(sample(0.1, [0, 0, 0], { key: "k2" })).reason).toBe("first");
   });
+
+  it("on a cadence, draws once per cadence frame no matter what moves in between, and never ties itself to the display", () => {
+    const p = new FramePacer();
+    p.decide(sample(0, [0]));
+    const reasons: Array<string | null> = [];
+    for (let i = 0; i < 120; i += 1) {
+      const now = 0.02 + i / 120;
+      // 手在飞快地动，线条在抖，手里的东西也换了：都等下一格。
+      const d = p.decide(sample(now, [Math.sin(i) * 40], { boilFrame: Math.floor(now * BOIL_FPS), key: `k${i % 7}`, cadenceFrame: Math.floor(now * 12) }));
+      expect(d.live).toBe(false);
+      reasons.push(d.reason);
+    }
+    expect(reasons.filter((r) => r === "cadence")).toHaveLength(13);
+    expect(reasons.every((r) => r === null || r === "cadence")).toBe(true);
+  });
+
+  it("anything urgent breaks the cadence at once, and the cadence is picked up again afterwards", () => {
+    const p = new FramePacer();
+    p.decide(sample(0, [0], { cadenceFrame: 0 }));
+    expect(p.decide(sample(0.01, [5], { cadenceFrame: 0 })).present).toBe(false);
+    // 同一格里被拎起来：立刻逐帧。
+    expect(p.decide(sample(0.02, [6], { cadenceFrame: 0, urgent: "held" }))).toMatchObject({ reason: "urgent", live: true });
+    expect(p.decide(sample(0.03, [7], { cadenceFrame: 0, urgent: "held" })).reason).toBe("urgent");
+    // 放回去接着敲：屏幕上那一格是按急事画的，马上补画一格，之后又按节拍来。
+    expect(p.decide(sample(0.04, [8], { cadenceFrame: 0 }))).toMatchObject({ reason: "cadence", live: false });
+    expect(p.decide(sample(0.05, [9], { cadenceFrame: 0 })).present).toBe(false);
+    // 不敲了（没有节拍了）：动过的东西照常规则补上。
+    expect(p.decide(sample(0.06, [10], {})).present).toBe(true);
+  });
 });
 
 // ---------------------------------------------------------------------------

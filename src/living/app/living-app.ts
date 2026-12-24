@@ -42,6 +42,8 @@ const PANEL_WIDTH = 360;
 const REFIT_MS = 2000;
 /** 省电节拍（画面静止或只在慢慢漂移时）：用定时器推进模拟，不订阅显示器刷新。 */
 const CALM_TICK_MS = 1000 / 60;
+/** 一拍最多补这么多秒的模拟（卡了一下、切回来时不追赶）。要比最慢的呈现节拍（睡着时每秒 9 格）的间隔长。 */
+const MAX_CATCH_UP = 0.15;
 
 const sameRect = (a: PixelRect, b: PixelRect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
@@ -117,6 +119,8 @@ export class LivingApp {
   /** 省电节拍的间隔（毫秒）。 */
   calmTickMs = CALM_TICK_MS;
   private live = true;
+  /** 离下一次非算不可还有多久（毫秒）：有呈现节拍时睡到换格为止，不用一直醒着。 */
+  private napMs = CALM_TICK_MS;
   private pending: { kind: "raf" | "timer"; id: number } | null = null;
   private readonly pace = { since: 0, ticks: 0, presents: 0, tps: 0, pps: 0 };
 
@@ -236,7 +240,7 @@ export class LivingApp {
    * 不再每帧订阅 vsync——实测每呈现一帧的固定开销才是常驻 CPU 的大头（docs/HOW-IT-WORKS.md §4）。
    */
   private tick(now: number): void {
-    const real = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+    const real = Math.min(MAX_CATCH_UP, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     this.acc += real * this.slowmo;
     while (this.acc >= STEP) {
@@ -264,13 +268,21 @@ export class LivingApp {
     if (this.pending) return;
     this.pending = this.live
       ? { kind: "raf", id: requestAnimationFrame(this.onAnimationFrame) }
-      : { kind: "timer", id: window.setTimeout(this.onTimer, this.calmTickMs) };
+      : { kind: "timer", id: window.setTimeout(this.onTimer, this.napMs) };
+  }
+
+  /** 按下鼠标这类马上要有反应的事：别等定时器，下一次刷新就算。 */
+  private wake(): void {
+    if (this.pending?.kind !== "timer") return;
+    window.clearTimeout(this.pending.id);
+    this.pending = { kind: "raf", id: requestAnimationFrame(this.onAnimationFrame) };
   }
 
   /** 采样画面签名，问节拍器这一拍要不要画；要画就画。返回是否画了。 */
   private present(dt: number, nowMs: number): boolean {
     const frame = this.frameState();
     const rect = this.layoutRect(frame, dt);
+    this.napMs = this.calmTickMs;
     if (!this.pacingEnabled) {
       this.live = true;
       this.placeCanvas(rect);
@@ -283,6 +295,9 @@ export class LivingApp {
     const pixel = this.compositor.style === "pixel";
     this.visual.sample(frame, view, { pointer: this.pointer !== null, focus: this.focusView !== null, style: this.compositor.style, boil: style.boil });
     const boilPx = pixel ? 0 : style.boil * this.motor.geometry.head.scale * view.scale;
+    // 呈现节拍跟着模拟时钟走（和线条抖动一样），慢放时一起慢下来。
+    const { cadence } = this.visual;
+    const cadenceFrame = cadence !== null && !this.focusView ? Math.floor(this.time * cadence + 1e-6) : null;
     const decision = this.pacer.decide(
       {
         now: nowMs / 1000,
@@ -292,11 +307,16 @@ export class LivingApp {
         values: this.visual.values,
         count: this.visual.count,
         epsilon: pacingEpsilon(boilPx),
+        cadenceFrame,
       },
       // 画布要挪位置或改尺寸：改尺寸会清空画布，挪位置不重画会错位，都必须这一拍画。
       !sameRect(rect, this.canvasRect),
     );
     this.live = decision.live;
+    if (cadence !== null && cadenceFrame !== null && !this.live) {
+      const left = ((cadenceFrame + 1) / cadence - this.time) / Math.max(0.05, this.slowmo);
+      this.napMs = clamp(left * 1000 + 1, 4, 1000 / cadence + 1);
+    }
     if (!decision.present) return false;
     this.placeCanvas(rect);
     this.compositor.render(this.focusView ?? this.canvasView(), frame);
@@ -622,6 +642,7 @@ export class LivingApp {
         stageVel: 0,
         onPanelEntry: target === "stage" && this.stage.hitPanelEntry(world),
       };
+      this.wake();
       this.passthrough?.setDragging(true);
     });
 

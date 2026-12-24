@@ -47,10 +47,14 @@ export interface SignatureSink {
   length(value: number): void;
   /** 一个世界点。 */
   point(p: Vec2): void;
+  /** 一个 0–1 的量（透明度、亮度、进度）。 */
+  amount(value: number): void;
   /** 离散状态（层序、开关）：变了必须重画。 */
   key(part: string): void;
-  /** 靠时间驱动、签名表达不了的动画：逐帧画。 */
+  /** 靠时间驱动、签名表达不了、又必须顺滑的动画（桌子在晃）：逐帧画。 */
   urgent(reason: string): void;
+  /** 自己会动、但慢半拍也看不出来的小东西（蹦出来的字）：平常逐帧画，有呈现节拍时（Actor.cadence）按节拍画。 */
+  animated(reason: string): void;
   /** 一件道具（位置、转角、加工进度、离散形态）。 */
   prop(prop: Prop): void;
 }

@@ -11,6 +11,11 @@ import { Speech } from "../scene/speech";
 export class Actor {
   readonly runner = new ActionRunner();
   readonly speech = new Speech();
+  /**
+   * 正在做重复的小动作（敲键盘、趴着睡）时，画面按这个帧率（格/秒）画就够了，看上去像一格一格的手绘动画，也省电；
+   * null = 照常。动作里设，收尾时清掉（motion/action-library.ts 的 cleanup）。模拟一直是 120 Hz。
+   */
+  cadence: number | null = null;
 
   constructor(
     /** 稳定的名字（"host"、"buyer-1"……）：画面签名、调试读数里认人用。 */
